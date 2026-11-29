@@ -6,11 +6,12 @@
 const SRCP = [
   ['gx-data', 'Other datasets', 'IMF, World Bank and National Statistics Office (national data portal, census) data on Nepal.', /nso|national statistics|census|national data|world bank|\bwb|imf|wto/i],
   ['gx-ins', 'Insurance', 'Nepal Insurance Authority: industry statistics, indicators and notices.', /insurance|\bnia\b/i],
+  ['gx-px', 'Gold, silver & fuel', 'Daily gold and silver rates (FENEGOSIDA) and fuel prices (Nepal Oil Corporation): petrol, diesel, kerosene, aviation fuel and LP gas.', /^prices\b|gold_silver|fuel_prices|gold-silver|fuel-prices/i],
   ['gx-health', 'Health', 'World Health Organization data on Nepal: the Global Health Observatory and the data files (ZIP) published on who.int, opened and charted.', /\bwho\b|health|\bgho\b/i]];
 const SP_ALIAS = {'gx-nso': 'gx-data', 'gx-intl': 'gx-data'};
 const SP = {cat: null, sel: {}, cache: new Map(), cats: {}, col: {}, from: {}, to: {}, view: {}, q: {}};
 async function spCatalog(force) { if (SP.cat && !force) return SP.cat; SP.cat = (await srcJson('data/sources/catalog.json')) || {datasets: [], tables: [], items: [], sources: []}; return SP.cat; }
-function spPageOf(groupText) { const g = groupText || ''; if (/\bwho\b|\bgho\b/i.test(g)) return 'gx-health'; if (SRCP[0][3].test(g)) return 'gx-data'; if (SRCP[1][3].test(g)) return 'gx-ins'; if (SRCP[2][3].test(g)) return 'gx-health'; return null; }
+function spPageOf(groupText) { const g = groupText || ''; if (/^prices\b|gold_silver|fuel_prices|gold-silver|fuel-prices/i.test(g)) return 'gx-px'; if (/\bwho\b|\bgho\b/i.test(g)) return 'gx-health'; const rx = k => SRCP.find(x => x[0] === k)[3]; if (rx('gx-data').test(g)) return 'gx-data'; if (rx('gx-ins').test(g)) return 'gx-ins'; if (rx('gx-health').test(g)) return 'gx-health'; return null; }
 function spContent(key) {
   const c = SP.cat, srcG = Object.fromEntries((c.sources || []).map(s => [s.id, (s.group || '') + ' ' + s.id])), srcName = Object.fromEntries((c.sources || []).map(s => [s.id, s.name || s.id]));
   const dsets = (c.datasets || []).filter(d => spPageOf((d.group || '') + ' ' + d.id) === key);

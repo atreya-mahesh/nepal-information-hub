@@ -60,10 +60,10 @@ async function openFileMeta(meta) { try { const u = await Files.url(meta); windo
 const uid = p => (p || 'x') + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 /* ------------------------------ site config: menus, pages, brand ------------------------------ */
-const BUILTIN = {ov: 'Overview', real: 'Growth & output', demo: 'Demographics', px: 'Prices & wages', ext: 'External sector', fis: 'Public finance', bank: 'Banking & money', pay: 'Digital payments', 'gx-data': 'Other datasets', 'gx-ins': 'Insurance', 'gx-health': 'Health',
+const BUILTIN = {ov: 'Overview', real: 'Growth & output', demo: 'Demographics', px: 'Prices & wages', ext: 'External sector', fis: 'Public finance', bank: 'Banking & money', pay: 'Digital payments', 'gx-px': 'Gold, silver & fuel', 'gx-data': 'Other datasets', 'gx-ins': 'Insurance', 'gx-health': 'Health',
   'stk-market': 'Market overview', 'stk-ta': 'Technical', 'stk-fa': 'Fundamental', 'stk-val': 'Valuation', 'stk-rep': 'Annual reports', 'stk-broker': 'Broker analysis', 'stk-notice': 'Notices',
   blog: 'Blog', articles: 'Articles', datalib: 'Data library', about: 'About Us', ind: 'Indicator explorer', analysis: 'Data analysis', study: 'Research workflow', quant: 'Quant lab', opt: 'Optimization lab', sem: 'Factor & SEM', cmp: 'Compare', news: 'News & sentiment', fg: 'Fear & Greed'};
-const MACRO_KEYS = ['real', 'demo', 'px', 'ext', 'fis', 'bank', 'pay', 'gx-data', 'gx-ins', 'gx-health'];
+const MACRO_KEYS = ['real', 'demo', 'px', 'ext', 'fis', 'bank', 'pay', 'gx-px', 'gx-data', 'gx-ins', 'gx-health'];
 const GROUP_IDS = ['macro', 'stock', 'pubs', 'lab'];
 const DEFAULT_MENU = () => [
   {id: 'ov', key: 'ov'},

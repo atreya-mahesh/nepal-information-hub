@@ -747,6 +747,99 @@ class Harvest:
             out.setdefault('errors', []).append(f'downloads: {e}'[:160])
         return out
 
+    def run_prices(self, src):
+        """Price histories published as HTML tables (NOC fuel prices, FENEGOSIDA gold & silver): every table with a date
+        column and numeric columns becomes rows of one accumulating dataset (date x item). Pages with a year / month
+        form are submitted for the recent years. Optional "today" regexes read the headline rates off a page."""
+        did = src['dataset']; dp = os.path.join(OUT, 'datasets', did + '.json'); old = jload(dp, {'rows': []})
+        keep = {(r_['date'], r_['item']): r_ for r_ in old.get('rows', [])}; n0 = len(keep); pages_ok = 0; errs = []
+        full = old.get('full_crawl') or ''; do_forms = not full or full < (dt.date.today() - dt.timedelta(days=30)).isoformat()   # month-by-month history: first run, then monthly
+        DATE_RX = re.compile(r'^\s*(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\s*$|^\s*(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\s*$')
+        MON = {m: i + 1 for i, m in enumerate(['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'])}
+        def day(v):
+            v = str(v or '').strip(); m = DATE_RX.match(v)
+            if m:
+                y, mo, d = (m.group(1), m.group(2), m.group(3)) if m.group(1) else (m.group(6), m.group(5), m.group(4))
+                return f'{int(y):04d}-{int(mo):02d}-{int(d):02d}'
+            m = re.match(r'^\s*(\d{1,2})\s+([A-Za-z]{3})[a-z]*,?\s+(\d{4})', v) or re.match(r'^\s*([A-Za-z]{3})[a-z]*\s+(\d{1,2}),?\s+(\d{4})', v)
+            if m:
+                a, b, y = m.groups(); mo = MON.get((b if a.isdigit() else a)[:3].lower()); d = a if a.isdigit() else b
+                if mo:
+                    return f'{int(y):04d}-{mo:02d}-{int(d):02d}'
+            return None
+        def eat(tables, label, extra=''):
+            got = 0
+            for t in tables:
+                cols, rows = t['cols'], t['rows']
+                di = next((i for i, c in enumerate(cols) if re.search(r'date|मिति|effective|from|day', c, re.I) and sum(bool(day(r_[i])) for r_ in rows[:30]) >= min(3, len(rows))), None)
+                if di is None:
+                    di = next((i for i in range(len(cols)) if rows and sum(bool(day(r_[i])) for r_ in rows[:30]) >= max(1, min(len(rows), 30) * 0.7)), None)
+                if di is None:
+                    continue
+                numc = [i for i in range(len(cols)) if i != di and sum(num(r_[i]) is not None for r_ in rows[:30]) >= max(1, min(len(rows), 30) * 0.6)]
+                for r_ in rows:
+                    d = day(r_[di])
+                    if not d:
+                        continue
+                    for i in numc:
+                        v = num(r_[i])
+                        if v is not None and v > 0:
+                            item = ' · '.join(x for x in (label, extra, cols[i].strip()) if x)
+                            keep[(d, item)] = {'date': d, 'item': item, 'value': v}; got += 1
+            return got
+        for pg in src.get('pages', []):
+            if time.time() > self.deadline:
+                break
+            url, label = pg['url'], pg.get('label', '')
+            try:
+                r0 = get(url, timeout=60); html = r0.text; soup = BeautifulSoup(html, 'lxml'); got = eat(tables_of(soup, url, label), label)
+                # year / month forms (history pages)
+                for form in (soup.find_all('form')[:3] if do_forms else []):
+                    sels = form.find_all('select')
+                    if not sels:
+                        continue
+                    def opts(sel):
+                        return [o.get('value') or o.get_text(strip=True) for o in sel.find_all('option') if (o.get('value') or o.get_text(strip=True))]
+                    ysel = next((x for x in sels if sum(bool(re.match(r'^(19|20)\d{2}$', o)) for o in opts(x)) >= 2), None)
+                    msel = next((x for x in sels if x is not ysel and 10 <= len(opts(x)) <= 13), None)
+                    if not ysel:
+                        continue
+                    years = sorted({o for o in opts(ysel) if re.match(r'^(19|20)\d{2}$', o)})[-int(src.get('years', 3)):]
+                    months = opts(msel) if msel else [None]
+                    base = {i.get('name'): i.get('value', '') for i in form.find_all('input') if i.get('name') and i.get('type') not in ('submit', 'button')}
+                    action = urljoin(url, form.get('action') or url); method = (form.get('method') or 'get').lower()
+                    for y in years:
+                        for mo in months:
+                            if time.time() > self.deadline:
+                                break
+                            data = dict(base); data[ysel.get('name') or 'year'] = y
+                            if mo is not None:
+                                data[msel.get('name') or 'month'] = mo
+                            try:
+                                rr = S.post(action, data=data, timeout=60, verify=urlparse(action).netloc not in INSECURE, headers={'Referer': url}) if method == 'post' else get(action, params=data, timeout=60)
+                                got += eat(tables_of(BeautifulSoup(rr.text, 'lxml'), url, label), label)
+                            except Exception as e:
+                                errs.append(f'{url} {y}/{mo}: {e}'[:120])
+                            time.sleep(0.3)
+                # headline rates written as text ("Fine gold ... per 1 tola ... 1,72,000")
+                text = ' '.join(soup.get_text(' ').split())
+                for name, rx in pg.get('today', []):
+                    m = re.search(rx, text, re.I)
+                    if m and num(m.group(m.lastindex or 1)):
+                        keep[(TODAY, name)] = {'date': TODAY, 'item': name, 'value': num(m.group(m.lastindex or 1))}; got += 1
+                pages_ok += 1 if got else 0
+                if not got:
+                    errs.append(f'{url}: no price table found (the page may load its data with JavaScript)')
+            except Exception as e:
+                errs.append(f'{url}: {e}'[:160])
+        rows = sorted(keep.values(), key=lambda r_: (r_['date'], r_['item']))
+        if rows:
+            jsave(dp, {'id': did, 'title': src.get('title', did), 'group': src.get('group', 'Prices'), 'period': 'date-cat',
+                       'cols': [{'k': 'date', 'label': 'Date', 't': 'date', 'key': True}, {'k': 'item', 'label': 'Item', 't': 'text', 'key': True}, {'k': 'value', 'label': src.get('value_label', 'Price (Rs)'), 't': 'num'}],
+                       'keys': ['date', 'item'], 'rows': rows, 'source': src.get('source', src.get('name', '')), 'unit': src.get('unit', 'Rs'), 'updated': TODAY,
+                       'note': src.get('note', 'Collected from the official website; each run keeps earlier days.'), 'full_crawl': TODAY if do_forms else full})
+        return {'datasets': 1 if rows else 0, 'rows': len(rows), 'new_rows': len(rows) - n0, 'pages_with_data': pages_ok, **({'errors': errs[:6]} if errs else {})}
+
     def run_worldbank(self, src):
         years, cols, done = {}, [{'k': 'year', 'label': 'Year', 't': 'text', 'key': True}], 0
         for code, label in WB_INDICATORS:
@@ -1064,14 +1157,14 @@ def main():
         t0 = time.time(); st = {'id': src['id'], 'group': src.get('group', ''), 'name': src['name'], 'url': src['url'], 'kind': src.get('kind', 'links'), 'run': TODAY}
         try:
             kind = src.get('kind', 'links')
-            res = H.run_forex(src) if kind == 'nrb_forex' else H.run_worldbank(src) if kind == 'worldbank' else H.run_nationaldata(src) if kind == 'nationaldata' else H.run_wb_bulk(src) if kind == 'wb_bulk' else H.run_imf(src) if kind == 'imf' else H.run_who(src) if kind == 'who' else H.run_wto(src) if kind == 'wto' else H.run_mof_dash(src) if kind == 'mof_dash' else H.run_census(src) if kind == 'census' else H.run_links(src)
+            res = H.run_forex(src) if kind == 'nrb_forex' else H.run_worldbank(src) if kind == 'worldbank' else H.run_nationaldata(src) if kind == 'nationaldata' else H.run_wb_bulk(src) if kind == 'wb_bulk' else H.run_imf(src) if kind == 'imf' else H.run_who(src) if kind == 'who' else H.run_wto(src) if kind == 'wto' else H.run_mof_dash(src) if kind == 'mof_dash' else H.run_census(src) if kind == 'census' else H.run_prices(src) if kind == 'prices' else H.run_links(src)
             st.update(res, ok=True)
             if time.time() >= H.deadline:
                 st.setdefault('errors', []).append('stopped at the time limit for this source; the rest comes next run')
         except Exception as e:
             st.update(ok=False, error=f'{type(e).__name__}: {e}'[:300])
         st['seconds'] = round(time.time() - t0, 1); status[src['id']] = st
-        log('  ->', {k: v for k, v in st.items() if k in ('ok', 'files', 'new_files', 'tables', 'rows', 'datasets', 'indicators', 'left', 'years_done', 'page_data', 'extra', 'names_only', 'error')})
+        log('  ->', {k: v for k, v in st.items() if k in ('ok', 'files', 'new_files', 'tables', 'rows', 'datasets', 'indicators', 'left', 'years_done', 'page_data', 'extra', 'names_only', 'new_rows', 'pages_with_data', 'error')})
         write_catalog()                         # saved after every source, so stopping with Ctrl+C keeps what is done
     try:
         extract_zips(H.items, all_groups)
