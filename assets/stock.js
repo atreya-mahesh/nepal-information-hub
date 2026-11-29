@@ -3,14 +3,15 @@
 'use strict';
 
 const StkHub = {sub: 'market'};
-const STK_SUBS = [['market', 'Market overview'], ['daily', "Today's market"], ['ta', 'Technical'], ['fa', 'Fundamental'], ['val', 'Valuation'], ['rep', 'Annual reports'], ['broker', 'Broker analysis'], ['notice', 'Notices']];
+const STK_SUBS = [['market', 'Market overview'], ['ta', 'Technical'], ['fa', 'Fundamental'], ['val', 'Valuation'], ['rep', 'Annual reports'], ['broker', 'Broker analysis'], ['notice', 'Notices']];
 function renderStockHub(fromNav) {
   if (!fromNav) { try { StkHub.sub = localStorage.getItem('nmm-stock-sub') || StkHub.sub; } catch (e) {} }
+  if (StkHub.sub === 'daily') StkHub.sub = 'market'; if (StkHub.sub === 'rrg') { StkHub.sub = 'ta'; TSC.view = 'rrg'; }
   if (!STK_SUBS.some(x => x[0] === StkHub.sub)) StkHub.sub = 'market';
   try { localStorage.setItem('nmm-stock-sub', StkHub.sub); } catch (err) {}
   const p = $('#p-stock');
   p.innerHTML = `<div id="stockBody" style="display:grid;gap:18px"></div>`;
-  ({market: renderStock, daily: renderMarketDaily, ta: renderTA, fa: renderFA, val: renderValuation, rep: renderReports, broker: renderBroker, notice: renderNoticesUser})[StkHub.sub]();
+  ({market: renderMarketHub, ta: renderTA, fa: renderFA, val: renderValuation, rep: renderReports, broker: renderBroker, notice: renderNoticesUser})[StkHub.sub]();
 }
 const symbols = () => { const d = ds('stock_ohlc'); if (!d) return []; const c = {}; d.rows.forEach(r => c[r.symbol] = (c[r.symbol] || 0) + 1); return Object.keys(c).sort((a, b) => a === 'NEPSE' ? -1 : b === 'NEPSE' ? 1 : a.localeCompare(b)); };
 const INDEX_SYMS = /^(NEPSE|BANKING|SENSITIVE|FLOAT|SENFLOAT|DEVBANK|FINANCE|HOTELS|HYDROPOWER|INVESTMENT|LIFEINSU|MANUFACTURE|MICROFINANCE|MUTUAL|NONLIFEINSU|OTHERS|TRADING|HYDRO)$/;
@@ -24,14 +25,16 @@ const nparse = (s, d) => { const v = parseFloat(s); return isFinite(v) && v > 0 
 /* ============================== TECHNICAL (automated) ==============================
    Every symbol in the published price data is rated with TradingView-style technicals (ta-core.js) right after each
    upload; nothing to set by hand. Each symbol opens the full interactive chart (chart.html) in a new tab. */
-const TSC = {act: true, q: '', rating: 'all', sig: '', tf: 'D', sort: 'to', dir: -1, cache: null, key: '', busy: false, page: 0};
+const TSC = {view: 'scr', act: true, q: '', rating: 'all', sig: '', tf: 'D', sort: 'to', dir: -1, cache: null, key: '', busy: false, page: 0};
 const chartUrl = s => 'chart.html#' + encodeURIComponent(s);
 const openChart = s => window.open(chartUrl(s), '_blank', 'noopener');
 const TS_SIGNALS = [['', 'All signals'], ['gc', 'Golden cross (last 5 bars)'], ['dc', 'Death cross (last 5 bars)'], ['os', 'RSI oversold (< 30)'], ['ob', 'RSI overbought (> 70)'], ['mu', 'MACD crossed up (5 bars)'], ['md', 'MACD crossed down (5 bars)'], ['hi', 'At 52-week high'], ['lo', 'At 52-week low'], ['a200', 'Above SMA 200'], ['b200', 'Below SMA 200'], ['vs', 'Volume spike (> 2× 20-day avg)'], ['bbs', 'Bollinger squeeze'], ['st', 'Supertrend turned up (5 bars)']];
 const RT_CLS = l => ({'Strong buy': 'sbuy', 'Buy': 'buy', 'Neutral': 'neu', 'Sell': 'sell', 'Strong sell': 'ssell'})[l] || 'neu';
 function tsBarsBySymbol() { const by = new Map(); for (const r of ds('stock_ohlc')?.rows || []) { if (!isNum(r.close) || r.close <= 0) continue; let a = by.get(r.symbol); if (!a) by.set(r.symbol, a = []); a.push(r); }
   for (const [s, a] of by) { a.sort((x, y) => x.date < y.date ? -1 : 1); by.set(s, a.map(r => { const c = r.close, o = r.open > 0 ? r.open : c; return {t: String(r.date).slice(0, 10), o, h: Math.max(r.high > 0 ? r.high : c, o, c), l: Math.min(r.low > 0 ? r.low : c, o, c), c, v: isNum(r.volume) ? r.volume : null, to: isNum(r.turnover) ? r.turnover : null, pc: r.prev_close}; })); } return by; }
-function tsRow(sym, all) { const B = TAI.resample(all, TSC.tf), n = B.length; if (n < 2) return null; const S = B.slice(-320), L = S[S.length - 1], P = S[S.length - 2], c = S.map(b => b.c), m = S.length - 1;
+function tsRow(sym, all) { const B = TAI.resample(all, TSC.tf), n = B.length; if (!n) return null; const S = B.slice(-320), L = S[S.length - 1], P = S[S.length - 2] || L, c = S.map(b => b.c), m = S.length - 1;
+  if (S.length < 30) { const pc0 = isNum(L.pc) && L.pc > 0 && TSC.tf === 'D' ? L.pc : S.length > 1 ? P.c : null, y1 = S, hi = Math.max(...y1.map(b => b.h)), lo = Math.min(...y1.map(b => b.l));   // short history: list it, rate it later
+    return {sym, idx: INDEX_SYMS.test(sym), t: L.t, c: L.c, ch: pc0 ? (L.c / pc0 - 1) * 100 : null, v: L.v, to: L.to, n, R: null, score: null, label: 'Too little data', short: true, rsi: null, d50: null, d200: null, pos: hi > lo ? (L.c - lo) / (hi - lo) * 100 : null, vx: null, sig: []}; }
   const R = S.length >= 60 ? TAI.rating(S) : null, s50 = TAI.sma(c, 50), s200 = TAI.sma(c, 200), rsi = TAI.rsi(c, 14), sig = [];
   const cross = (a, b, k = 5) => { for (let i = Math.max(1, m - k + 1); i <= m; i++) if (isNum(a[i]) && isNum(b[i]) && isNum(a[i - 1]) && isNum(b[i - 1])) { if (a[i - 1] <= b[i - 1] && a[i] > b[i]) return 1; if (a[i - 1] >= b[i - 1] && a[i] < b[i]) return -1; } return 0; };
   const gx = cross(s50, s200); if (gx > 0) sig.push('gc'); if (gx < 0) sig.push('dc');
@@ -52,16 +55,18 @@ async function tsCompute() { const rows = ds('stock_ohlc')?.rows || [], key = `$
     if (++k % 25 === 0) { const el = $('#tsProg'); if (el) el.textContent = `Rating ${k} / ${syms.length} symbols…`; await new Promise(r => setTimeout(r, 0)); if (StkHub.sub !== 'ta') { TSC.busy = false; return null; } } }
   TSC.cache = out; TSC.key = key; TSC.busy = false; return out; }
 function renderTA() {
-  const b = $('#stockBody');
+  const b = $('#stockBody'), vseg = `<div class="seg" id="tsView"><button data-v="scr" aria-pressed="${TSC.view === 'scr'}">Ratings & screener</button><button data-v="rrg" aria-pressed="${TSC.view === 'rrg'}">Relative rotation (RRG)</button></div>`;
+  if (TSC.view === 'rrg') { b.innerHTML = `<div class="card wide"><div class="chead"><div><h2>Technical analysis</h2><p class="sub">Relative rotation: which stocks and sectors are gaining or losing strength against the benchmark.</p></div><div class="ctrls">${vseg}<a class="btn accent" href="${chartUrl('NEPSE')}" target="_blank" rel="noopener">Open full chart ↗</a></div></div></div><div id="taRrg" style="display:grid;gap:18px"></div>`;
+    seg('#tsView', v => { TSC.view = v; renderTA(); }); renderRRG($('#taRrg')); return; }
   b.innerHTML = `<div class="card wide"><div class="chead"><div><h2>Technical analysis</h2><p class="sub">Automated from the price data published in the admin dashboard. Every symbol is rated with TradingView-style technicals (15 moving averages and 11 oscillators) and re-rated after each upload. Click any symbol to open the full interactive chart in a new tab: ${TAI.studies.length} indicators, drawing tools, templates and comparison.</p></div>
-      <div class="ctrls"><div class="seg" id="tsTf"><button data-v="D" aria-pressed="${TSC.tf === 'D'}">Daily</button><button data-v="W" aria-pressed="${TSC.tf === 'W'}">Weekly</button><button data-v="M" aria-pressed="${TSC.tf === 'M'}">Monthly</button></div><a class="btn accent" href="${chartUrl('NEPSE')}" target="_blank" rel="noopener">Open full chart ↗</a></div></div>
+      <div class="ctrls"><div class="seg" id="tsTf"><button data-v="D" aria-pressed="${TSC.tf === 'D'}">Daily</button><button data-v="W" aria-pressed="${TSC.tf === 'W'}">Weekly</button><button data-v="M" aria-pressed="${TSC.tf === 'M'}">Monthly</button></div>${vseg}<a class="btn accent" href="${chartUrl('NEPSE')}" target="_blank" rel="noopener">Open full chart ↗</a></div></div>
     <div id="tsKpi"><p class="sub" id="tsProg">Rating symbols…</p></div></div>
     <div class="card wide"><div class="chead"><div><h2>Technical screener</h2><p class="sub" id="tsSub"></p></div>
       <div class="ctrls"><input id="tsQ" type="search" placeholder="Search symbol" value="${esc(TSC.q)}" aria-label="Search symbol" size="12">
-      <select id="tsRt" aria-label="Rating">${['all', 'Strong buy', 'Buy', 'Neutral', 'Sell', 'Strong sell'].map(x => `<option value="${x}" ${TSC.rating === x ? 'selected' : ''}>${x === 'all' ? 'All ratings' : x}</option>`).join('')}</select>
+      <select id="tsRt" aria-label="Rating">${['all', 'Strong buy', 'Buy', 'Neutral', 'Sell', 'Strong sell', 'Too little data'].map(x => `<option value="${x}" ${TSC.rating === x ? 'selected' : ''}>${x === 'all' ? 'All ratings' : x}</option>`).join('')}</select>
       <select id="tsSig" aria-label="Signal">${TS_SIGNALS.map(([k, l]) => `<option value="${k}" ${TSC.sig === k ? 'selected' : ''}>${l}</option>`).join('')}</select><label class="sub" title="Hide symbols with no trade in the last 30 days"><input type="checkbox" id="tsAct" ${TSC.act ? 'checked' : ''}> Active only</label><button class="btn small" id="tsCsv">CSV</button></div></div>
       <div class="tbl" id="tsTbl"></div></div>`;
-  seg('tsTf', v => { TSC.tf = v; TSC.page = 0; renderTA(); });
+  seg('#tsTf', v => { TSC.tf = v; TSC.page = 0; renderTA(); }); seg('#tsView', v => { TSC.view = v; renderTA(); });
   $('#tsQ').oninput = e => { TSC.q = e.target.value.toUpperCase(); TSC.page = 0; tsDraw(); }; $('#tsRt').onchange = e => { TSC.rating = e.target.value; TSC.page = 0; tsDraw(); }; $('#tsSig').onchange = e => { TSC.sig = e.target.value; TSC.page = 0; tsDraw(); }; $('#tsAct').onchange = e => { TSC.act = e.target.checked; TSC.page = 0; tsDraw(); };
   $('#tsCsv').onclick = () => { const r = tsFiltered(); if (!r) return; const h = ['Symbol', 'Date', 'Close', 'Change %', 'Rating', 'MAs', 'Oscillators', 'RSI 14', 'vs SMA50 %', 'vs SMA200 %', '52W position %', 'Volume x avg', 'Signals'];
     const csv = [h].concat(r.map(x => [x.sym, x.t, x.c, x.ch?.toFixed(2), x.label, x.ma || '', x.osc || '', x.rsi?.toFixed(1), x.d50?.toFixed(2), x.d200?.toFixed(2), x.pos?.toFixed(1), x.vx?.toFixed(2), x.sig.map(s => TS_SIGNALS.find(z => z[0] === s)?.[1]).join('; ')])).map(a => a.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
@@ -71,8 +76,10 @@ function renderTA() {
 function tsFiltered() { const r = TSC.cache; if (!r) return null; const L = r.reduce((m, x) => x.t > m ? x.t : m, ''), cut = L ? new Date(new Date(L) - 30 * 864e5).toISOString().slice(0, 10) : ''; return r.filter(x => (!TSC.act || x.idx || x.t >= cut) && (!TSC.q || x.sym.includes(TSC.q)) && (TSC.rating === 'all' || x.label === TSC.rating) && (!TSC.sig || x.sig.includes(TSC.sig))); }
 function tsKpis(r) { const c = l => r.filter(x => x.label === l).length, tot = r.filter(x => x.R).length, last_ = r.reduce((m, x) => x.t > m ? x.t : m, ''), cur = r.filter(x => x.t === last_ && !x.idx && x.R);
   const br = l => cur.filter(x => x.label === l).length, nep = r.find(x => x.sym === 'NEPSE');
-  $('#tsKpi').innerHTML = `<div class="kpis" style="margin:0">${[['Symbols rated', fmt(tot, 0), `latest session ${last_}`], ['NEPSE index', nep ? `<span class="rt ${RT_CLS(nep.label)}">${nep.label}</span>` : '–', nep ? `MAs ${nep.ma || '–'} · Osc ${nep.osc || '–'}` : ''], ['Strong buy / Buy', `${c('Strong buy')} / ${c('Buy')}`, ''], ['Neutral', fmt(c('Neutral'), 0), ''], ['Sell / Strong sell', `${c('Sell')} / ${c('Strong sell')}`, '']].map(([l, v, d]) => `<div class="kpi"><div class="k">${l}</div><div class="v" style="font-size:20px">${v}</div><div class="d">${d}</div></div>`).join('')}</div>
-    <div class="rtbar" title="Ratings of stocks that traded on ${last_}">${['Strong sell', 'Sell', 'Neutral', 'Buy', 'Strong buy'].map(l => { const n = br(l); return n ? `<span class="${RT_CLS(l)}" style="flex:${n}">${l} ${n}</span>` : ''; }).join('')}</div>`; }
+  const shortN = r.filter(x => x.short).length;
+  $('#tsKpi').innerHTML = `<div class="kpis" style="margin:0">${[['Symbols listed', fmt(r.length, 0), `${fmt(tot, 0)} rated · latest session ${last_}`], ['NEPSE index', nep ? `<span class="rt ${RT_CLS(nep.label)}">${nep.label}</span>` : '–', nep ? `MAs ${nep.ma || '–'} · Osc ${nep.osc || '–'}` : ''], ['Strong buy / Buy', `${c('Strong buy')} / ${c('Buy')}`, ''], ['Neutral', fmt(c('Neutral'), 0), ''], ['Sell / Strong sell', `${c('Sell')} / ${c('Strong sell')}`, '']].map(([l, v, d]) => `<div class="kpi"><div class="k">${l}</div><div class="v" style="font-size:20px">${v}</div><div class="d">${d}</div></div>`).join('')}</div>
+    <div class="rtbar" title="Ratings of stocks that traded on ${last_}">${['Strong sell', 'Sell', 'Neutral', 'Buy', 'Strong buy'].map(l => { const n = br(l); return n ? `<span class="${RT_CLS(l)}" style="flex:${n}">${l} ${n}</span>` : ''; }).join('')}</div>
+    ${shortN ? `<p class="sub" style="margin-top:8px">${fmt(shortN, 0)} symbols have fewer than 30 trading days of history, so they are listed with price and change but not rated yet. Ratings appear as daily data builds up — or load past days once with <code>python scrapers\\nepse_update.py --store local --backfill 400</code>.</p>` : ''}`; }
 function tsDraw() { const r = tsFiltered(); if (!r) return; const k = TSC.sort, d = TSC.dir, PER = 100;
   r.sort((a, b) => k === 'sym' ? d * a.sym.localeCompare(b.sym) : d * ((a[k] ?? -1e18) - (b[k] ?? -1e18)));
   const cols = [['sym', 'Symbol'], ['c', 'Last'], ['ch', 'Chg %'], ['score', 'Rating'], ['rsi', 'RSI 14'], ['d50', 'vs SMA 50'], ['d200', 'vs SMA 200'], ['pos', '52W position'], ['vx', 'Vol × avg'], ['to', 'Turnover'], ['sig', 'Signals'], ['', '']];

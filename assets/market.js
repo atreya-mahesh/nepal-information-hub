@@ -67,6 +67,14 @@ async function marketLoad() {
     const m = await IDB.get('market:store'); Market.data = m || null; Market.local = true; return true;
   } catch (e) { console.warn('market data not loaded', e); return false; }
 }
+/* files written by the automatic NEPSE updater (scrapers/nepse_update.py): company list, floorsheets, broker names */
+async function marketExtras() {
+  const j = p => typeof srcJson === 'function' ? srcJson(p) : Promise.resolve(null);
+  const [co, fl, br] = await Promise.all([j('data/market/companies.json'), j('data/floorsheet/index.json'), j('data/floorsheet/brokers.json')]);
+  Market.companies = co?.companies || {};
+  if (typeof BK !== 'undefined') BK.auto = Array.isArray(fl) ? fl : [];
+  if (br && Store.db.site) { const m = Store.db.site.brokers = Store.db.site.brokers || {}; Object.entries(br).forEach(([k, v]) => { if (!m[k] && v) m[k] = v; }); }
+}
 function marketInject() {
   const d = Store.db?.datasets?.stock_ohlc; if (!d) return;
   [['vwap', 'VWAP'], ['prev_close', 'Previous close'], ['trans', 'Transactions']].forEach(([k, l]) => { if (!d.cols.some(c => c.k === k)) d.cols.push({k, label: l, t: 'num'}); });
@@ -85,7 +93,7 @@ async function marketSave(days, {replace = true} = {}) {
 }
 async function marketDelete(dates) {
   if (Store.mode === 'server') { const j = await apiJson('api/market/delete', {dates}); if (!j.ok) throw new Error(j.error); Market.version = 0; await marketLoad(); marketInject(); return j; }
-  const m = Market.data; if (!m) return; dates.forEach(d => { delete m.days[d]; if (Store.mode === 'github') GH.months.add(d.slice(0, 7)); });
+  const m = Market.data; if (!m) return; dates.forEach(d => { delete m.days[d]; if (Store.mode === 'github') { GH.months.add(d.slice(0, 7)); GH.delDays.add(d); } });
   if (Store.mode === 'github') { marketInject(); await persist(true); return {deleted: dates.length}; } await IDB.put('market:store', m); marketInject(); await persist(true); return {deleted: dates.length};
 }
 const mktDates = () => Object.keys(Market.data?.days || {}).sort();
@@ -139,18 +147,24 @@ function drawMarketPlan() {
       logChange('Uploaded daily prices', 'stock_ohlc', `${r.added} new, ${r.replaced} replaced days`); if (Store.mode === 'server') await persist(true); afterDataChange(); MA.parsed = null; renderMarketAdmin(); toast(`Saved: ${r.added} new day(s), ${r.replaced} replaced. ${r.days} days stored.`); }
     catch (e) { msg('#maSMsg', e.message, 'err'); $('#maSave').disabled = false; } };
 }
+/* ---------- user page: Stock market › Market overview = latest trading day (from the price store) + long-run index & sector views ---------- */
+function renderMarketHub() {
+  const b = $('#stockBody');
+  b.innerHTML = `<div id="mhDay" style="display:grid;gap:18px"></div><div id="mhLong" style="display:grid;gap:18px"></div>`;
+  renderMarketDaily($('#mhDay')); renderStock($('#mhLong'));
+}
 /* ---------- user page: Stock market › Today's market ---------- */
 const TM = {date: null, q: '', sort: 't', dir: -1};
-function renderMarketDaily() {
-  const b = $('#stockBody'), dates = mktDates();
-  if (!dates.length) { b.innerHTML = `<div class="card wide"><h2>Today's market</h2><div class="empty">No daily price files published yet.${IS_ADMIN ? '' : ' They are uploaded from the admin dashboard (Data › Stock market daily data).'}</div></div>`; return; }
+function renderMarketDaily(host) {
+  const b = host || $('#stockBody'), dates = mktDates();
+  if (!dates.length) { b.innerHTML = `<div class="card wide"><h2>Latest trading day</h2><div class="empty">No daily price files published yet.${IS_ADMIN ? '' : ' They are uploaded from the admin dashboard (Data › Stock market daily data).'}</div></div>`; return; }
   if (!TM.date || !dates.includes(TM.date)) TM.date = last(dates);
   const t = T(), rows = Market.data.days[TM.date].map(r => Object.fromEntries(MKT_FIELDS.map((f, i) => [f, r[i]]))), adv = rows.filter(r => r.pct > 0).length, dec = rows.filter(r => r.pct < 0).length, unc = rows.length - adv - dec;
   const sum = k => rows.reduce((a, r) => a + (isNum(r[k]) ? r[k] : 0), 0), top = (k, dir = -1, n = 10, f = () => true) => rows.filter(r => isNum(r[k]) && f(r)).sort((a, c) => dir * (a[k] - c[k])).slice(0, n);
   const hi = rows.filter(r => isNum(r.hi52) && r.hi52 > 0 && r.h >= r.hi52), lo = rows.filter(r => isNum(r.lo52) && r.lo52 > 0 && r.l <= r.lo52);
   const mini = (title, list, cols) => `<div class="card"><h2>${title}</h2><div class="tbl"><table><thead><tr><th class="txt">Symbol</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${list.map(r => `<tr><td class="txt"><a href="#" data-sym="${esc(r.sym)}">${esc(r.sym)}</a></td>${cols.map(c => `<td class="num ${c[1] === 'pct' && r.pct < 0 ? 'neg' : ''}">${c[1] === 'pct' ? (r.pct > 0 ? '+' : '') + fmt(r.pct, 2) + '%' : ['v', 't'].includes(c[1]) ? fmt(r[c[1]], 0) : fmtAuto(r[c[1]])}</td>`).join('')}</tr>`).join('') || `<tr><td class="txt" colspan="${cols.length + 1}">None</td></tr>`}</tbody></table></div></div>`;
   const breadth = dates.slice(-120).map(d => { const rs = Market.data.days[d]; let a = 0, dn = 0, tv = 0; rs.forEach(r => { const p = r[MF.pct]; if (p > 0) a++; else if (p < 0) dn++; tv += r[MF.t] || 0; }); return {d, a, dn, tv}; });
-  b.innerHTML = `<div class="card wide"><div class="chead"><div><h2>Today's market — ${esc(TM.date)}</h2><p class="sub">Daily price file published by the admin (${fmt(dates.length, 0)} trading days stored, ${dates[0]} → ${last(dates)}).</p></div><div class="ctrls"><select id="tmDate" aria-label="Trading day">${dates.slice().reverse().slice(0, 400).map(d => `<option ${d === TM.date ? 'selected' : ''}>${d}</option>`).join('')}</select><button class="btn small" id="tmCsv">Download this day (CSV)</button></div></div>
+  b.innerHTML = `<div class="card wide"><div class="chead"><div><h2>Market overview — ${esc(TM.date)}</h2><p class="sub">Daily price file published by the admin (${fmt(dates.length, 0)} trading days stored, ${dates[0]} → ${last(dates)}).</p></div><div class="ctrls"><select id="tmDate" aria-label="Trading day">${dates.slice().reverse().slice(0, 400).map(d => `<option ${d === TM.date ? 'selected' : ''}>${d}</option>`).join('')}</select><button class="btn small" id="tmCsv">Download this day (CSV)</button></div></div>
     <div class="kpis" style="margin:0">${[['Symbols traded', fmt(rows.length, 0), ''], ['Advances / declines', `${adv} / ${dec}`, `${unc} unchanged`], ['Turnover', 'Rs ' + (sum('t') / 1e7).toFixed(2) + ' cr', ''], ['Shares traded', fmt(sum('v'), 0), ''], ['Transactions', fmt(sum('tr'), 0), ''], ['New 52-week highs / lows', `${hi.length} / ${lo.length}`, '']].map(([l, v, d]) => `<div class="kpi"><div class="k">${l}</div><div class="v" style="font-size:20px">${v}</div><div class="d">${d}</div></div>`).join('')}</div></div>
     <div class="grid2">${mini('Top gainers', top('pct', -1), [['Close', 'c'], ['Change', 'pct'], ['Turnover', 't']])}${mini('Top losers', top('pct', 1), [['Close', 'c'], ['Change', 'pct'], ['Turnover', 't']])}${mini('Turnover leaders', top('t', -1), [['Close', 'c'], ['Change', 'pct'], ['Turnover', 't']])}${mini('Most traded (shares)', top('v', -1), [['Close', 'c'], ['Change', 'pct'], ['Volume', 'v']])}</div>
     <div class="grid2"><div class="card"><h2>Market breadth</h2><p class="sub">Advancing minus declining symbols, last ${breadth.length} trading days</p><div class="cv"><canvas id="tmBr"></canvas></div></div><div class="card"><h2>Total turnover</h2><p class="sub">Rs crore per trading day</p><div class="cv"><canvas id="tmTv"></canvas></div></div></div>
@@ -163,7 +177,7 @@ function renderMarketDaily() {
   const wireSyms = root => root.querySelectorAll('[data-sym]').forEach(a => a.onclick = e => { e.preventDefault(); openChart(a.dataset.sym); });
   drawT(); wireSyms(b);
   $('#tmQ').oninput = e => { TM.q = e.target.value; drawT(); };
-  $('#tmDate').onchange = e => { TM.date = e.target.value; renderMarketDaily(); };
+  $('#tmDate').onchange = e => { TM.date = e.target.value; renderMarketDaily(b); };
   $('#tmCsv').onclick = () => download(`prices-${TM.date}.csv`, [cols.map(c => c[1]).join(','), ...rows.map(r => cols.map(([k]) => r[k] ?? '').join(','))].join('\n'), 'text/csv');
   mk('tmBr', {type: 'bar', data: {labels: breadth.map(x => x.d), datasets: [{label: 'Advances − declines', data: breadth.map(x => x.a - x.dn), backgroundColor: breadth.map(x => x.a >= x.dn ? t.good : t.crit)}]}, options: {plugins: {legend: {display: false}}, scales: {x: {ticks: {maxTicksLimit: 8}}, y: {}}}});
   mk('tmTv', {type: 'line', data: {labels: breadth.map(x => x.d), datasets: [{label: 'Turnover (Rs cr)', data: breadth.map(x => x.tv / 1e7), borderColor: t.s[0], pointRadius: 0, borderWidth: 2}]}, options: {plugins: {legend: {display: false}}, scales: {x: {ticks: {maxTicksLimit: 8}}, y: {}}}});

@@ -84,3 +84,22 @@ body.chartpage{margin:0;height:100vh;display:flex;flex-direction:column;overflow
 .cx-textin{position:absolute;z-index:5;font:13px var(--sans);padding:3px 6px;border:1px solid var(--accent);border-radius:4px;background:var(--panel);color:var(--ink)}
 @media (max-width:900px){.cx-side{display:none}.cx-top .cx-btn .ic+*{display:none}}
 [hidden]{display:none !important}
+
+.cx-tools .cx-grp{position:relative}
+.cx-tools .cx-grp::after{content:"";position:absolute;right:2px;bottom:3px;border:3px solid transparent;border-right-color:var(--ink-3);border-bottom-color:var(--ink-3)}
+.cx-fly{position:fixed;z-index:40;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:6px 0;min-width:230px;max-height:80vh;overflow:auto}
+.cx-fly h6{margin:8px 14px 4px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
+.cx-fly hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+.cx-fly button{display:flex;align-items:center;gap:12px;width:100%;border:0;background:none;padding:7px 14px;font:inherit;font-size:14px;color:var(--ink);cursor:pointer;text-align:left}
+.cx-fly button:hover{background:var(--panel-2)}
+.cx-fly button[aria-pressed="true"]{color:var(--accent);background:var(--accent-soft)}
+.cx-fly button i{font-style:normal;width:22px;text-align:center;color:var(--ink-2)}
+
+.cx-oftabs button{white-space:nowrap}
+.cx-ofopts{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
+.cx-ofopts[hidden]{display:none}
+.cx-dd{position:relative;display:inline-block}
+.cx-ddm{position:absolute;top:110%;left:0;z-index:50;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.16);padding:8px 10px;display:grid;gap:6px;min-width:210px;font-size:13px}
+.cx-ddm[hidden]{display:none}
+.cx-oftip{position:absolute;z-index:20;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.15);padding:8px 10px;font:12px var(--mono,monospace);line-height:1.5}
+.cx-oftip[hidden]{display:none}

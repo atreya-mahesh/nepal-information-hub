@@ -15,8 +15,17 @@
   <div class="cx-seg" id="cxTf" role="group" aria-label="Interval"><button data-v="D">1D</button><button data-v="W">1W</button><button data-v="M">1M</button></div>
   <select id="cxType" aria-label="Chart type">
     <option value="candle">Candles</option><option value="hollow">Hollow candles</option><option value="bar">Bars (OHLC)</option><option value="ha">Heikin Ashi</option>
-    <option value="line">Line</option><option value="area">Area</option><option value="baseline">Baseline</option><option value="step">Step line</option>
+    <option value="line">Line</option><option value="area">Area</option><option value="baseline">Baseline</option><option value="step">Step line</option><option value="footprint">Footprint (bid × ask)</option><option value="orderflow">Order flow (delta at price)</option><option value="tpo">TPO / Market profile</option>
   </select>
+  <div class="cx-seg cx-oftabs" id="cxOfTabs" role="group" aria-label="Order-flow charts"><button data-v="footprint" title="Footprint chart (bid × ask at each price)">▦ Footprint</button><button data-v="tpo" title="TPO / market profile">☰ TPO</button></div>
+  <span id="cxOfOpts" class="cx-ofopts" hidden>
+    <select id="cxFpMode" aria-label="Footprint values"><option value="ba">Bid × Ask</option><option value="delta">Delta</option><option value="vol">Volume</option></select>
+    <select id="cxTpoP" aria-label="TPO period"><option value="15">TPO 15m</option><option value="30">TPO 30m</option></select>
+    <span class="cx-dd"><button class="cx-btn" id="cxOfDisp" title="Display options">⚙ ▾</button><span class="cx-ddm" id="cxOfMenu" hidden>
+      <label><input type="checkbox" data-o="vpvr"> Volume profile (VPVR)</label><label><input type="checkbox" data-o="stats"> Order flow stats</label><label><input type="checkbox" data-o="ab"> Ask / Bid pane</label><label><input type="checkbox" data-o="nums"> Numbers in cells</label></span></span>
+    <button class="cx-btn" id="cxCandles" title="Back to normal candles">Candles</button>
+    <a class="cx-btn" id="cxFloor" href="index.html#stk-broker" target="_blank" rel="noopener" style="text-decoration:none">▤ Floorsheet</a>
+  </span>
   <button class="cx-btn" id="cxInd" title="Indicators (/)"><span class="ic">ƒx</span> Indicators</button>
   <button class="cx-btn" id="cxTpl" title="Indicator templates">Templates ▾</button>
   <button class="cx-btn" id="cxCmp" title="Compare with another symbol">＋ Compare</button>
@@ -36,9 +45,9 @@
     <button data-t="channel" title="Parallel channel (3 clicks)">⫽</button>
     <button data-t="rect" title="Rectangle">▭</button>
     <button data-t="fib" title="Fibonacci retracement">≣</button>
-    <button data-t="measure" title="Measure: price / % / bars">⇲</button>
-    <button data-t="long" title="Long position (entry → target, stop below)">▲</button>
-    <button data-t="short" title="Short position">▼</button>
+    <button class="cx-grp" data-g="proj" title="Projection tools">▲</button>
+    <button class="cx-grp" data-g="volb" title="Volume-based tools">▥</button>
+    <button class="cx-grp" data-g="meas" title="Measurer">⇲</button>
     <button data-t="text" title="Text note">T</button>
     <hr>
     <button data-t="erase" title="Eraser: click a drawing to delete it">⌫</button>
@@ -67,6 +76,7 @@
 </div>
 <div class="cx-modal" id="cxModal" hidden><div class="cx-dlg" role="dialog" aria-modal="true"><div class="cx-dlghead"><b id="cxDlgTitle"></b><button class="cx-x" id="cxDlgX" aria-label="Close">×</button></div><div id="cxDlgBody"></div></div></div>
 <div class="cx-toast" id="cxToast" hidden></div>
+<div class="cx-fly" id="cxFly" hidden></div>
 <script src="data/seed.js"></script>
 <script src="assets/lightweight-charts.standalone.production.js"></script>
 <script src="assets/ta-core.js"></script>

@@ -166,7 +166,7 @@ function renderNrbIngest() {
     try { for (let i = 0; i < fs.length; i++) { msg('#niMsg', `Reading ${i + 1} of ${fs.length}: ${fs[i].name}`); pr.firstElementChild.style.width = (100 * i / fs.length) + '%'; await new Promise(r => setTimeout(r, 10)); try { files.push({name: fs[i].webkitRelativePath || fs[i].name, sheets: await parseFileBuffer(fs[i].name, await fs[i].arrayBuffer())}); } catch (e) { files.push({name: fs[i].name, sheets: [], error: e.message}); } }
       pr.firstElementChild.style.width = '100%'; NI.res = NRBI.read(files); NI.items = NRBI.plan(Store.db, NI.res); msg('#niMsg', `${fs.length} files read · ${NI.items.filter(x => !x.skip).length} datasets recognised`, 'ok'); drawNrbPlan(); }
     catch (e) { msg('#niMsg', e.message, 'err'); } finally { NI.busy = false; setTimeout(() => { pr.hidden = true; }, 600); } };
-  $('#niDir').onchange = e => go(e.target.files); $('#niFiles').onchange = e => go(e.target.files);
+  NI.go = go; $('#niDir').onchange = e => go(e.target.files); $('#niFiles').onchange = e => go(e.target.files);
   const dz = p.querySelectorAll('label.drop'); dz.forEach(z => { z.addEventListener('dragover', e => { e.preventDefault(); z.classList.add('over'); }); z.addEventListener('dragleave', () => z.classList.remove('over')); z.addEventListener('drop', e => { e.preventDefault(); z.classList.remove('over'); go(e.dataTransfer.files); }); });
   if (NI.items) drawNrbPlan();
 }

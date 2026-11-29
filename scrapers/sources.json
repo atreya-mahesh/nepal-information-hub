@@ -1,0 +1,425 @@
+{
+ "_help": "Each source: id (folder name), group, name, url, kind (links | tables | auto | ckan | nrb_forex | worldbank), depth (how many link levels to follow), follow (regex: only follow page links that match), include (regex: extra file links to keep), latest (keep only the newest N files), max_files. Add, remove or edit entries; the admin button and the scheduled job read this file.",
+ "sources": [
+  {
+   "id": "nrb-db-real",
+   "group": "NRB",
+   "name": "NRB Database on Nepalese Economy: real sector",
+   "url": "https://www.nrb.org.np/database-on-nepalese-economy/real-sector/",
+   "kind": "links",
+   "depth": 1,
+   "follow": "database-on-nepalese-economy|/contents/uploads/"
+  },
+  {
+   "id": "nrb-db-financial",
+   "group": "NRB",
+   "name": "NRB Database: financial sector",
+   "url": "https://www.nrb.org.np/database-on-nepalese-economy/financial-sector/",
+   "kind": "links",
+   "depth": 1,
+   "follow": "database-on-nepalese-economy|/contents/uploads/"
+  },
+  {
+   "id": "nrb-db-fiscal",
+   "group": "NRB",
+   "name": "NRB Database: fiscal sector",
+   "url": "https://www.nrb.org.np/database-on-nepalese-economy/fiscal-sector/",
+   "kind": "links",
+   "depth": 1,
+   "follow": "database-on-nepalese-economy|/contents/uploads/"
+  },
+  {
+   "id": "nrb-db-external",
+   "group": "NRB",
+   "name": "NRB Database: external sector",
+   "url": "https://www.nrb.org.np/database-on-nepalese-economy/external-sector/",
+   "kind": "links",
+   "depth": 1,
+   "follow": "database-on-nepalese-economy|/contents/uploads/"
+  },
+  {
+   "id": "nrb-db-survey",
+   "group": "NRB",
+   "name": "NRB Database: survey data",
+   "url": "https://www.nrb.org.np/database-on-nepalese-economy/survey-data/",
+   "kind": "links",
+   "depth": 1,
+   "follow": "database-on-nepalese-economy|/contents/uploads/"
+  },
+  {
+   "id": "nrb-db-realestate",
+   "group": "NRB",
+   "name": "NRB Database: real estate data repository",
+   "url": "https://www.nrb.org.np/database-on-nepalese-economy/real-estate-data-repository/",
+   "kind": "links",
+   "depth": 1,
+   "follow": "database-on-nepalese-economy|/contents/uploads/"
+  },
+  {
+   "id": "nrb-cmes",
+   "group": "NRB",
+   "name": "NRB Current Macroeconomic and Financial Situation",
+   "url": "https://www.nrb.org.np/category/current-macroeconomic-situation/?department=red",
+   "kind": "links",
+   "depth": 1,
+   "follow": "/red/|current-macroeconomic",
+   "latest": 6
+  },
+  {
+   "id": "nrb-bfs-monthly",
+   "group": "NRB",
+   "name": "NRB Banking and Financial Statistics (monthly, latest Excel)",
+   "url": "https://www.nrb.org.np/category/monthly-statistics/?department=bfr",
+   "kind": "links",
+   "depth": 1,
+   "follow": "/bfr/|monthly-statistics",
+   "include": "\\.xlsx?$",
+   "latest": 4
+  },
+  {
+   "id": "nrb-kfh",
+   "group": "NRB",
+   "name": "NRB Key Financial Highlights",
+   "url": "https://www.nrb.org.np/category/key-financial-highlights/?department=fisd",
+   "kind": "links",
+   "depth": 1,
+   "follow": "/fisd/|key-financial-highlights",
+   "latest": 6
+  },
+  {
+   "id": "nrb-kfi",
+   "group": "NRB",
+   "name": "NRB Key Financial Indicators (MFD)",
+   "url": "https://www.nrb.org.np/category/key-financial-indicators/?department=mfd",
+   "kind": "links",
+   "depth": 1,
+   "follow": "/mfd/|key-financial-indicators",
+   "latest": 6
+  },
+  {
+   "id": "nrb-concessional",
+   "group": "NRB",
+   "name": "NRB Concessional loan",
+   "url": "https://www.nrb.org.np/category/concessional-loan/?department=bfr",
+   "kind": "links",
+   "depth": 1,
+   "follow": "/bfr/|concessional",
+   "latest": 6
+  },
+  {
+   "id": "nrb-forex",
+   "group": "NRB",
+   "name": "NRB foreign exchange rates (API)",
+   "url": "https://www.nrb.org.np/api/forex/v1/rates",
+   "kind": "nrb_forex",
+   "start": "2015-01-01"
+  },
+  {
+   "id": "mof",
+   "group": "Ministry of Finance",
+   "name": "Ministry of Finance",
+   "url": "https://mof.gov.np/",
+   "kind": "auto",
+   "depth": 1,
+   "follow": "mof\\.gov\\.np/(site/)?(publication|content|category|page)",
+   "max_files": 150
+  },
+  {
+   "id": "mof-dfims",
+   "group": "Ministry of Finance",
+   "name": "MoF Development Finance Information Management System (DFIMS)",
+   "url": "https://dfims.mof.gov.np/",
+   "kind": "auto",
+   "depth": 2,
+   "max_files": 150
+  },
+  {
+   "id": "mof-data",
+   "group": "Ministry of Finance",
+   "name": "MoF economic dashboard (data.mof.gov.np API)",
+   "url": "https://data.mof.gov.np",
+   "kind": "mof_dash",
+   "disabled": true
+  },
+  {
+   "id": "fcgo-daily",
+   "group": "Ministry of Finance",
+   "name": "FCGO daily budgetary status",
+   "url": "https://dailybudgetary.fcgo.gov.np/",
+   "kind": "auto",
+   "depth": 1,
+   "max_files": 200
+  },
+  {
+   "id": "wb-fiscal-dashboard",
+   "group": "World Bank",
+   "name": "World Bank Nepal fiscal dashboard",
+   "url": "https://www.worldbank.org/en/data/interactive/2026/02/10/nepal-fiscal-dashboard",
+   "kind": "links",
+   "depth": 0
+  },
+  {
+   "id": "worldbank",
+   "group": "World Bank",
+   "name": "World Bank WDI: key indicators for Nepal (API)",
+   "url": "https://api.worldbank.org/v2/country/NPL/indicator",
+   "kind": "worldbank"
+  },
+  {
+   "id": "nso",
+   "group": "National Statistics Office",
+   "name": "National Statistics Office",
+   "url": "https://nsonepal.gov.np/",
+   "kind": "auto",
+   "depth": 1,
+   "max_files": 200
+  },
+  {
+   "id": "nso-census",
+   "group": "National Statistics Office",
+   "name": "National Population and Housing Census results",
+   "url": "https://censusresults.nsonepal.gov.np/",
+   "kind": "tables",
+   "depth": 2,
+   "max_pages": 300,
+   "max_files": 200
+  },
+  {
+   "id": "census",
+   "group": "National Statistics Office",
+   "name": "Census 2021 (results portal + API)",
+   "kind": "census",
+   "url": "https://censusresults.nsonepal.gov.np",
+   "api": "https://censusapi.cbs.gov.np/api/v1",
+   "maps": [
+    [
+     "population",
+     "pop_size"
+    ]
+   ],
+   "levels": [
+    "province",
+    "district"
+   ],
+   "max_minutes": 30
+  },
+  {
+   "id": "national-data",
+   "group": "National Statistics Office",
+   "name": "National Data Portal (all tables, all years)",
+   "url": "http://nationaldata.gov.np/",
+   "kind": "nationaldata",
+   "start_year": 2011,
+   "max_minutes": 40
+  },
+  {
+   "id": "portal-113",
+   "group": "Government",
+   "name": "Government data portal (113.199.192.53:82)",
+   "url": "http://113.199.192.53:82/",
+   "kind": "auto",
+   "depth": 1,
+   "max_files": 100
+  },
+  {
+   "id": "cyber-policy",
+   "group": "Cyber policy",
+   "name": "Cyber Policy Portal: Nepal",
+   "url": "https://cyberpolicyportal.org/states/nepal",
+   "kind": "links",
+   "depth": 0,
+   "tables": true
+  },
+  {
+   "id": "unidir-cyber",
+   "group": "Cyber policy",
+   "name": "UNIDIR Cyber Policy Portal: Nepal",
+   "url": "https://cyberdatabase.unidir.org/en/entity/9uxnxzkqnat",
+   "kind": "links",
+   "depth": 0,
+   "tables": true
+  },
+  {
+   "id": "nia",
+   "group": "Insurance (NIA)",
+   "name": "Nepal Insurance Authority",
+   "url": "https://nia.gov.np/",
+   "kind": "links",
+   "depth": 1,
+   "follow": "nia\\.gov\\.np/(statistics|stats|indicator|insurance-industry|bonus|agriculture|publication|report)",
+   "max_files": 150
+  },
+  {
+   "id": "nia-indicators",
+   "group": "Insurance (NIA)",
+   "name": "NIA indicators",
+   "url": "https://nia.gov.np/indicator/detail",
+   "kind": "tables",
+   "depth": 0
+  },
+  {
+   "id": "nia-stats",
+   "group": "Insurance (NIA)",
+   "name": "NIA statistics",
+   "url": "https://nia.gov.np/stats",
+   "kind": "tables",
+   "depth": 1,
+   "follow": "nia\\.gov\\.np/(stats|statistics)"
+  },
+  {
+   "id": "nia-industry",
+   "group": "Insurance (NIA)",
+   "name": "NIA insurance industry data",
+   "url": "https://nia.gov.np/insurance-industry-data",
+   "kind": "tables",
+   "depth": 1,
+   "follow": "insurance-industry"
+  },
+  {
+   "id": "nia-riskfree",
+   "group": "Insurance (NIA)",
+   "name": "NIA risk-free rate",
+   "url": "https://nia.gov.np/statistics/pages/risk-free-rate",
+   "kind": "tables",
+   "depth": 0
+  },
+  {
+   "id": "nia-bonus",
+   "group": "Insurance (NIA)",
+   "name": "NIA bonus rate",
+   "url": "https://nia.gov.np/bonus-rate",
+   "kind": "tables",
+   "depth": 0
+  },
+  {
+   "id": "nia-agri",
+   "group": "Insurance (NIA)",
+   "name": "NIA agriculture insurance data",
+   "url": "https://nia.gov.np/agriculture-insurance-data",
+   "kind": "tables",
+   "depth": 0
+  },
+  {
+   "id": "doed-licences",
+   "group": "Hydropower (DoED)",
+   "name": "DoED hydropower licences (application, survey, generation)",
+   "url": "https://doed.gov.np/pages/appclhydro/",
+   "kind": "tables",
+   "depth": 1,
+   "follow": "doed\\.gov\\.np/(pages|license|licence)"
+  },
+  {
+   "id": "doed",
+   "group": "Hydropower (DoED)",
+   "name": "Department of Electricity Development",
+   "url": "https://doed.gov.np/",
+   "kind": "links",
+   "depth": 1,
+   "follow": "doed\\.gov\\.np/(pages|publication|notice|download|license)",
+   "max_files": 150
+  },
+  {
+   "id": "sebon",
+   "group": "SEBON",
+   "name": "Securities Board of Nepal",
+   "url": "https://www.sebon.gov.np/",
+   "kind": "links",
+   "depth": 2,
+   "follow": "sebon\\.gov\\.np/(monthly|annual|reports|research|publication|statistics|ipo|right|bond|mutual|notice|intermediaries|prospectus|data)",
+   "max_files": 300
+  },
+  {
+   "id": "wb-all",
+   "group": "World Bank",
+   "name": "World Bank: every indicator for Nepal (data.worldbank.org/country/nepal)",
+   "url": "https://data.worldbank.org/country/nepal",
+   "kind": "wb_bulk",
+   "download": "https://api.worldbank.org/v2/en/country/NPL?downloadformat=csv"
+  },
+  {
+   "id": "wb-country",
+   "group": "World Bank",
+   "name": "World Bank in Nepal (country page, reports)",
+   "url": "https://www.worldbank.org/ext/en/country/nepal",
+   "kind": "links",
+   "depth": 1,
+   "follow": "worldbank\\.org/.*nepal",
+   "max_files": 80
+  },
+  {
+   "id": "imf",
+   "group": "IMF",
+   "name": "IMF DataMapper: Nepal (WEO, fiscal, external; incl. projections)",
+   "url": "https://www.imf.org/external/datamapper",
+   "kind": "imf",
+   "max_minutes": 20
+  },
+  {
+   "id": "imf-data",
+   "group": "IMF",
+   "name": "IMF Data portal (data.imf.org)",
+   "url": "https://data.imf.org/en",
+   "kind": "links",
+   "depth": 0
+  },
+  {
+   "id": "who",
+   "group": "WHO",
+   "name": "WHO Global Health Observatory: Nepal (all indicators)",
+   "url": "https://www.who.int/data",
+   "kind": "who",
+   "max_minutes": 40,
+   "refresh_days": 30
+  },
+  {
+   "id": "who-pages",
+   "group": "WHO",
+   "name": "WHO data: dashboards, collections, highlights",
+   "url": "https://www.who.int/data",
+   "kind": "links",
+   "depth": 1,
+   "follow": "who\\.int/data",
+   "max_files": 60,
+   "tables": true
+  },
+  {
+   "id": "wto",
+   "group": "WTO",
+   "name": "WTO: Nepal trade and tariffs (Timeseries API, needs a free key)",
+   "url": "https://www.wto.org/english/res_e/res_e.htm",
+   "kind": "wto",
+   "max_minutes": 20,
+   "indicators": [
+    "ITS_MTV_AX",
+    "ITS_MTV_AM",
+    "ITS_CS_AX6",
+    "ITS_CS_AM6",
+    "TP_A_0010",
+    "TP_A_0030",
+    "TP_A_0160",
+    "TP_A_0170"
+   ]
+  },
+  {
+   "id": "wto-pages",
+   "group": "WTO",
+   "name": "WTO documents and resources",
+   "url": "https://www.wto.org/english/res_e/res_e.htm",
+   "kind": "links",
+   "depth": 1,
+   "follow": "wto\\.org/english/res_e/",
+   "include": "nepal",
+   "max_files": 40
+  },
+  {
+   "id": "frtc-mrv",
+   "group": "Forests (FRTC)",
+   "name": "Forest Research and Training Centre: MRV",
+   "url": "http://mrv.frtc.gov.np/",
+   "kind": "auto",
+   "depth": 2,
+   "max_files": 150,
+   "tables": true
+  }
+ ]
+}

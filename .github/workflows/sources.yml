@@ -1,0 +1,42 @@
+# Public data sources (NRB, MoF, FCGO, NSO, World Bank, NIA, DoED, SEBON ...) listed in scrapers/sources.json.
+# Runs when the admin presses "Update all sources" (or Actions tab > Data sources update > Run workflow),
+# and once a week on Saturday at 06:00 Nepal time.
+name: Data sources update
+on:
+  schedule:
+    - cron: "15 0 1 8 *"   # once a year, 1 August
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Source ids, comma-separated (blank = all)"
+        required: false
+permissions:
+  contents: write
+concurrency:
+  group: data-commit
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: scrapers/requirements.txt
+      - run: pip install -r scrapers/requirements.txt
+      - name: Harvest sources
+        env:
+          IN_ONLY: ${{ github.event.inputs.only }}
+        run: |
+          if [ -n "$IN_ONLY" ]; then python scrapers/sources_update.py --only "$IN_ONLY" --max-minutes 50; else python scrapers/sources_update.py --max-minutes 50; fi
+      - name: Commit
+        run: |
+          git config user.name "nih-data-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/sources || true
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Data sources $(TZ=Asia/Kathmandu date '+%Y-%m-%d %H:%M') NPT"
+          for i in 1 2 3; do git pull --rebase -X theirs && git push && break; sleep 5; done

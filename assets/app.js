@@ -196,6 +196,7 @@ const T = () => ({ink: css('--ink'), ink2: css('--ink-2'), ink3: css('--ink-3'),
 const charts = {};
 function mk(id, cfg) {
   const el = document.getElementById(id); if (!el) return;
+  const em = el.parentElement && el.parentElement.querySelector(':scope > .empty'); if (em) em.remove();
   if (charts[id]) charts[id].destroy();
   const t = T();
   cfg.options = Object.assign({responsive: true, maintainAspectRatio: false, animation: {duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 300},
@@ -211,7 +212,53 @@ function mk(id, cfg) {
     sc.border = {display: false};
     sc.ticks = Object.assign({color: t.ink3, font: {family: 'JetBrains Mono, Consolas, monospace', size: 11}, padding: 6}, sc.ticks || {});
   }
+  /* keep everything inside the frame: shorten long category labels and legend entries, give long horizontal bar lists room */
+  const cut = (v, n) => { const x = Array.isArray(v) ? v.join(' ') : String(v ?? ''); return x.length > n ? x.slice(0, n - 1) + '…' : x; };
+  const labs = cfg.data?.labels || [], longLab = labs.some(l => String(l ?? '').length > 22), catAxis = o.indexAxis === 'y' ? 'y' : 'x';
+  if (labs.length && longLab && cfg.type !== 'scatter' && !['pie', 'doughnut', 'radar', 'polarArea'].includes(cfg.type)) {
+    const sc = o.scales[catAxis] = o.scales[catAxis] || {}; sc.ticks = sc.ticks || {};
+    if (!sc.ticks.callback) sc.ticks.callback = function (v) { return cut(this.getLabelForValue(v), catAxis === 'y' ? 34 : 18); };
+    if (catAxis === 'x' && sc.ticks.maxRotation === undefined) sc.ticks.maxRotation = 45;
+  }
+  if (labs.length > 3 && catAxis === 'x' && cfg.type !== 'scatter') {   // fewer x labels on narrow screens so they never run into each other
+    const sc = o.scales.x = o.scales.x || {}; sc.ticks = sc.ticks || {}; const w = (el.closest('.cv') || el.parentElement)?.clientWidth || 600;
+    const avg = Math.min(18, labs.reduce((a, l) => a + String(l ?? '').length, 0) / labs.length), rot = sc.ticks.maxRotation === 0;
+    const cap = Math.max(2, Math.floor((w - 50) / ((rot ? avg * 7.2 : avg * 4) + 16)));
+    if (sc.ticks.autoSkip !== false) { sc.ticks.autoSkip = true; sc.ticks.maxTicksLimit = Math.min(sc.ticks.maxTicksLimit || Infinity, cap); sc.ticks.autoSkipPadding = sc.ticks.autoSkipPadding ?? 12; }
+  }
+  if (o.indexAxis === 'y' && labs.length > 10) { const box = el.closest('.cv') || el.parentElement; if (box) box.style.height = Math.min(1600, labs.length * 24 + 80) + 'px'; }
+  const lg = o.plugins.legend; lg.labels = lg.labels || {};
+  if (!lg.labels.generateLabels && !['pie', 'doughnut', 'polarArea'].includes(cfg.type)) lg.labels.generateLabels = ch => Chart.defaults.plugins.legend.labels.generateLabels(ch).map(x => ({...x, text: cut(x.text, 42)}));
+  if (lg.maxHeight === undefined) lg.maxHeight = 96;
+  o.layout = Object.assign({padding: {right: 10, left: 2}}, o.layout || {});
+  if (o.plugins.tooltip.callbacks === undefined) o.plugins.tooltip.callbacks = {};
+  if (!o.plugins.tooltip.callbacks.title) o.plugins.tooltip.callbacks.title = items => items.length ? cut(items[0].label, 90) : '';
   charts[id] = new Chart(el, cfg);
+  try { chartTools(id, cfg); } catch (e) { console.warn('chart tools', e); }
+}
+/* every time-series chart gets a date-range picker and downloads (CSV of what is shown, PNG) */
+const CT = {};
+function chartTools(id, cfg) {
+  const el = document.getElementById(id), ch = charts[id], labels = cfg.data?.labels;
+  const box = el && (el.closest('.cv') || el.parentElement); if (!box) return;
+  const old = box.parentNode.querySelector(`.cxtools[data-for="${id}"]`);
+  if (!Array.isArray(labels) || labels.length < 6 || !['line', 'bar'].includes(cfg.type) || cfg.options?.indexAxis === 'y' || el.dataset.noTools || id === 'cRRG' || id === 'cDL') { if (old) old.remove(); return; }
+  const L = labels.map(l => Array.isArray(l) ? l.join(' ') : String(l)), st = CT[id] || {}, from = L.includes(st.from) ? st.from : L[0], to = L.includes(st.to) ? st.to : L[L.length - 1];
+  const bar = old || document.createElement('div'); bar.className = 'cxtools'; bar.dataset.for = id; if (!old) box.parentNode.insertBefore(bar, box);
+  const opt = v => L.map((l, i) => `<option value="${i}" ${l === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  bar.innerHTML = `<label>From <select data-r="f">${opt(from)}</select></label><label>To <select data-r="t">${opt(to)}</select></label><button type="button" data-r="all" title="Show the whole period">All</button><button type="button" data-r="csv" title="Download the data shown (CSV)">CSV ⤓</button><button type="button" data-r="xls" title="Download the data shown (Excel)">Excel ⤓</button><button type="button" data-r="png" title="Download the chart as an image">PNG ⤓</button>`;
+  const apply = () => { const f = +bar.querySelector('[data-r="f"]').value, t = +bar.querySelector('[data-r="t"]').value, a = Math.min(f, t), b = Math.max(f, t); CT[id] = {from: L[a], to: L[b]};
+    const x = ch.options.scales.x || (ch.options.scales.x = {}); if (a === 0 && b === L.length - 1) { delete x.min; delete x.max; } else { x.min = labels[a]; x.max = labels[b]; } ch.update('none'); };
+  const rows = () => { const f = +bar.querySelector('[data-r="f"]').value, t = +bar.querySelector('[data-r="t"]').value, a = Math.min(f, t), b = Math.max(f, t), sets = ch.data.datasets.filter((d, i) => ch.isDatasetVisible(i));
+    return [[ch.options.scales.x?.title?.text || 'Period', ...sets.map(d => d.label || '')], ...L.slice(a, b + 1).map((l, k) => [l, ...sets.map(d => { const v = d.data[a + k]; return v == null ? '' : typeof v === 'object' ? v.y ?? '' : v; })])]; };
+  const name = () => ((el.closest('.card')?.querySelector('h2,h3')?.textContent || id).trim().replace(/[^\w]+/g, '_').slice(0, 50) || id);
+  bar.onchange = apply;
+  bar.onclick = e => { const b = e.target.closest('button'); if (!b) return; const r = b.dataset.r;
+    if (r === 'all') { bar.querySelector('[data-r="f"]').value = 0; bar.querySelector('[data-r="t"]').value = L.length - 1; apply(); }
+    else if (r === 'csv') { const aoa = rows(); download(name() + '.csv', '\ufeff' + aoa.map(x => x.map(v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(',')).join('\r\n'), 'text/csv'); }
+    else if (r === 'xls') { if (typeof XLSX === 'undefined') return; const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows()), 'Data'); XLSX.writeFile(wb, name() + '.xlsx'); }
+    else if (r === 'png') { const a = document.createElement('a'); a.href = ch.toBase64Image('image/png', 1); a.download = name() + '.png'; a.click(); } };
+  if (from !== L[0] || to !== L[L.length - 1]) apply();
 }
 const line = (label, data, color, extra = {}) => Object.assign({label, data, borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: .25, spanGaps: true}, extra);
 const bar = (label, data, color, extra = {}) => Object.assign({label, data, backgroundColor: color, borderRadius: 4, borderSkipped: 'start', maxBarThickness: 28, categoryPercentage: .8, barPercentage: .9}, extra);
@@ -1026,8 +1073,8 @@ function drawCmpPP() {
 
 /* ============================== STOCK MARKET ============================== */
 const Stk = {sym: '', fy: ''};
-function renderStock() {
-  const p = $('#stockBody') || $('#p-stock'), nd = {rows: nepseDaily()}, sa = ds('stock_annual'), sp = ds('stock_ohlc');
+function renderStock(host) {
+  const p = host || $('#stockBody') || $('#p-stock'), nd = {rows: nepseDaily()}, sa = ds('stock_annual'), sp = ds('stock_ohlc');
   const a1 = last(sa.rows), a0 = sa.rows[sa.rows.length - 2], l = last(nd.rows), l0 = nd.rows[nd.rows.length - 2];
   const syms = uniq(sp.rows.map(r => r.symbol)); if (!syms.includes(Stk.sym)) Stk.sym = syms[0] || '';
   const sfy = uniq(ds('stock_sector_index').rows.map(r => r.fy)); if (!sfy.includes(Stk.fy)) Stk.fy = last(sfy);
@@ -1204,11 +1251,13 @@ function confirmBox(title, html, okLabel) {
 const R = {ov: renderOv, real: renderReal, px: renderPx, ext: renderExt, fis: renderFis, bank: renderBank, pay: renderPay, cmp: renderCmp, quant: renderQuant, data: renderData, entry: renderEntry, imp: renderImport, stock: renderStockHub, news: renderNews, sem: renderSem,
   analysis: () => renderAnalysis(), fg: () => renderFG(), study: () => renderResearch(), opt: () => renderOptLab(),
   demo: () => renderDemographics(), blog: () => renderPubs('blog'), articles: () => renderPubs('article'),
-  about: () => renderAbout(), aabout: () => renderAboutAdmin(), amarket: () => renderMarketAdmin(), ahome: () => renderAdminHome(), amenu: () => renderMenuEditor(), anotice: () => renderNoticeAdmin(), apubs: () => renderPubsAdmin(), afloor: () => renderFloorAdmin(), alib: () => renderLibrary(), aset: () => renderAdminSettings(), anrb: () => renderNrbIngest(),
+  about: () => renderAbout(), aabout: () => renderAboutAdmin(), datalib: () => renderDataLib(), asrc: () => renderSourcesAdmin(), acomp: () => renderCompAdmin(), amarket: () => renderMarketAdmin(), ahome: () => renderAdminHome(), amenu: () => renderMenuEditor(), anotice: () => renderNoticeAdmin(), apubs: () => renderPubsAdmin(), afloor: () => renderFloorAdmin(), alib: () => renderLibrary(), aset: () => renderAdminSettings(), anrb: () => renderNrbIngest(),
   sdata: () => { $('#p-sdata').innerHTML = '<div id="stockBody" style="display:grid;gap:18px"></div>'; renderStockData(); },
   qseries: () => { $('#p-qseries').innerHTML = '<div id="qsSrc"></div>'; qsRenderSources($('#qsSrc')); }};
-STK_SUBS.forEach(([k]) => { R['stk-' + k] = () => { StkHub.sub = k; renderStockHub(true); }; });
-const LAB = ['analysis', 'study', 'quant', 'opt', 'sem', 'cmp', 'news', 'fg', 'data', 'entry', 'imp'];
+STK_SUBS.concat([['daily'], ['rrg']]).forEach(([k]) => { R['stk-' + k] = () => { StkHub.sub = k; renderStockHub(true); }; });
+R.ind = () => renderIndExplorer();
+['gx-data', 'gx-ins', 'gx-health'].forEach(k => { R[k] = () => renderSrcPage(k); });
+const LAB = ['ind', 'analysis', 'study', 'quant', 'opt', 'sem', 'cmp', 'news', 'fg', 'data', 'entry', 'imp'];
 const rendered = {};
 let cur = 'ov';
 const isRoute = k => !!k && (k in R || k.startsWith('page:') || ['macro', 'lab', 'stock', 'pubs'].includes(k));
@@ -1236,7 +1285,7 @@ function applyTheme() {
 applyTheme();
 $('#thMode').onchange = e => { try { localStorage.setItem('nmm-theme', e.target.value); } catch (er) {} applyTheme(); };
 $('#thAccent').onchange = e => { try { localStorage.setItem('nmm-accent', e.target.value); } catch (er) {} applyTheme(); };
-const NO_REDRAW = ['aabout', 'amarket', 'data', 'entry', 'news', 'sem', 'analysis', 'imp', 'amenu', 'anotice', 'apubs', 'afloor', 'alib', 'aset', 'anrb', 'sdata', 'qseries', 'ahome'];
+const NO_REDRAW = ['asrc', 'acomp', 'aabout', 'amarket', 'data', 'entry', 'news', 'sem', 'analysis', 'imp', 'amenu', 'anotice', 'apubs', 'afloor', 'alib', 'aset', 'anrb', 'sdata', 'qseries', 'ahome'];
 const redraw = () => { if (!Store.db) return; if (!NO_REDRAW.includes(cur)) { if (cur.startsWith('page:')) renderCustomPage(cur.slice(5)); else R[cur](); } else if (cur === 'analysis' && typeof anRedraw === 'function') anRedraw(); };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
 new MutationObserver(redraw).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'data-accent']});
@@ -1246,7 +1295,7 @@ new MutationObserver(redraw).observe(document.documentElement, {attributes: true
   if (IS_ADMIN && location.protocol !== 'file:' && !(await serverAlive())) { Store.mode = 'github'; await ghGate(); }
   await loadDb();
   if (IS_ADMIN) { await adminGate(); if (Store.mode === 'server' && Store.firstRun) await persist(true); }
-  await marketLoad(); marketInject();
+  await marketLoad(); marketInject(); try { await marketExtras(); } catch (e) { console.warn(e); }
   buildNav(); applyBrand();
   try { await newsBoot(); } catch (e) { console.error(e); }
   if (IS_ADMIN) autoSyncFolders().then(() => { if (Object.keys(Store.db.imports || {}).length) { afterDataChange(); if (!NO_REDRAW.includes(cur)) show(cur); } });

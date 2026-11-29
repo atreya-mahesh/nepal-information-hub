@@ -8,7 +8,7 @@
      files/<id>                uploaded PDFs / images */
 'use strict';
 const GH = {
-  cfg: null, dirtyDb: false, months: new Set(), timer: null, busy: false, lastCommit: null, legacyMarket: false, DELAY: 20000,
+  cfg: null, dirtyDb: false, months: new Set(), delDays: new Set(), timer: null, busy: false, lastCommit: null, legacyMarket: false, DELAY: 20000,
   load() { try { this.cfg = JSON.parse(localStorage.getItem('nih-gh') || 'null'); } catch (e) { this.cfg = null; } return this.cfg; },
   store(c) { this.cfg = c; try { localStorage.setItem('nih-gh', JSON.stringify(c)); } catch (e) {} },
   forget() { this.cfg = null; try { localStorage.removeItem('nih-gh'); } catch (e) {} },
@@ -48,9 +48,13 @@ const GH = {
     this.busy = true; ghStatus('Publishing to GitHub…');
     const months = [...this.months], ch = [{path: 'data/site.json', content: this.siteJson()}]; this.dirtyDb = false; this.months.clear();
     try {
-      if (months.length) { const m = Market.data || {days: {}}, all = [...new Set(Object.keys(m.days).map(d => d.slice(0, 7)))].sort();
+      if (months.length) { const m = Market.data || {days: {}};
+        /* the automatic NEPSE updater (GitHub Actions) may have added days since this page loaded: merge, never overwrite them */
+        for (const k of months) { const remote = await this.json(`data/market/${k}.json`).catch(() => null);
+          Object.entries(remote?.days || {}).forEach(([d, rows]) => { if (!(d in m.days) && !this.delDays.has(d)) m.days[d] = rows; }); }
+        const ix = await this.json('data/market/index.json').catch(() => null), all = [...new Set([...Object.keys(m.days).map(d => d.slice(0, 7)), ...((ix && ix.months) || []).filter(k => !months.includes(k))])].sort();
         months.forEach(k => { const days = Object.fromEntries(Object.entries(m.days).filter(([d]) => d.startsWith(k)).sort()); ch.push(Object.keys(days).length ? {path: `data/market/${k}.json`, content: JSON.stringify({v: 1, fields: MKT_FIELDS, days})} : {path: `data/market/${k}.json`, delete: true}); });
-        ch.push({path: 'data/market/index.json', content: JSON.stringify({v: 1, fields: MKT_FIELDS, months: all, updated: new Date().toISOString()})});
+        ch.push({path: 'data/market/index.json', content: JSON.stringify({...(ix || {}), v: 1, fields: MKT_FIELDS, months: all, updated: new Date().toISOString()})}); this.delDays.clear();
         if (this.legacyMarket) { ch.push({path: 'data/market.json', delete: true}); this.legacyMarket = false; } }
       await this.commit(ch, message || `Admin update ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`);
       Store.lastSaved = new Date(); this.busy = false; ghStatus(); toast('Published. The website updates in about a minute.');

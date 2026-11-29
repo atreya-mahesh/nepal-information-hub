@@ -60,21 +60,21 @@ async function openFileMeta(meta) { try { const u = await Files.url(meta); windo
 const uid = p => (p || 'x') + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 /* ------------------------------ site config: menus, pages, brand ------------------------------ */
-const BUILTIN = {ov: 'Overview', real: 'Growth & output', demo: 'Demographics', px: 'Prices & wages', ext: 'External sector', fis: 'Public finance', bank: 'Banking & money', pay: 'Digital payments',
-  'stk-market': 'Market overview', 'stk-daily': "Today's market", 'stk-ta': 'Technical', 'stk-fa': 'Fundamental', 'stk-val': 'Valuation', 'stk-rep': 'Annual reports', 'stk-broker': 'Broker analysis', 'stk-notice': 'Notices',
-  blog: 'Blog', articles: 'Articles', about: 'About Us', analysis: 'Data analysis', study: 'Research workflow', quant: 'Quant lab', opt: 'Optimization lab', sem: 'Factor & SEM', cmp: 'Compare', news: 'News & sentiment', fg: 'Fear & Greed'};
-const MACRO_KEYS = ['real', 'demo', 'px', 'ext', 'fis', 'bank', 'pay'];
+const BUILTIN = {ov: 'Overview', real: 'Growth & output', demo: 'Demographics', px: 'Prices & wages', ext: 'External sector', fis: 'Public finance', bank: 'Banking & money', pay: 'Digital payments', 'gx-data': 'Other datasets', 'gx-ins': 'Insurance', 'gx-health': 'Health',
+  'stk-market': 'Market overview', 'stk-ta': 'Technical', 'stk-fa': 'Fundamental', 'stk-val': 'Valuation', 'stk-rep': 'Annual reports', 'stk-broker': 'Broker analysis', 'stk-notice': 'Notices',
+  blog: 'Blog', articles: 'Articles', datalib: 'Data library', about: 'About Us', ind: 'Indicator explorer', analysis: 'Data analysis', study: 'Research workflow', quant: 'Quant lab', opt: 'Optimization lab', sem: 'Factor & SEM', cmp: 'Compare', news: 'News & sentiment', fg: 'Fear & Greed'};
+const MACRO_KEYS = ['real', 'demo', 'px', 'ext', 'fis', 'bank', 'pay', 'gx-data', 'gx-ins', 'gx-health'];
 const GROUP_IDS = ['macro', 'stock', 'pubs', 'lab'];
 const DEFAULT_MENU = () => [
   {id: 'ov', key: 'ov'},
   {id: 'macro', label: 'Macroeconomic Indicators', children: MACRO_KEYS.map(k => ({id: k, key: k}))},
-  {id: 'stock', label: 'Stock market', children: ['stk-market', 'stk-daily', 'stk-ta', 'stk-fa', 'stk-val', 'stk-rep', 'stk-broker', 'stk-notice'].map(k => ({id: k, key: k}))},
-  {id: 'pubs', label: 'Research & Publications', children: [{id: 'blog', key: 'blog'}, {id: 'articles', key: 'articles'}]},
-  {id: 'lab', label: 'Research lab', tool: true, children: ['analysis', 'study', 'quant', 'opt', 'sem', 'cmp', 'news', 'fg'].map(k => ({id: k, key: k}))},
+  {id: 'stock', label: 'Stock market', children: ['stk-market', 'stk-ta', 'stk-fa', 'stk-val', 'stk-rep', 'stk-broker', 'stk-notice'].map(k => ({id: k, key: k}))},
+  {id: 'pubs', label: 'Research & Publications', children: [{id: 'blog', key: 'blog'}, {id: 'articles', key: 'articles'}, {id: 'datalib', key: 'datalib'}]},
+  {id: 'lab', label: 'Research lab', tool: true, children: ['ind', 'analysis', 'study', 'quant', 'opt', 'sem', 'cmp', 'news', 'fg'].map(k => ({id: k, key: k}))},
   {id: 'about', key: 'about'}];
 const ADMIN_MENU = [
   {id: 'ahome', label: 'Admin home', key: 'ahome'},
-  {id: 'adata', label: 'Data', children: [{id: 'amarket', key: 'amarket', label: 'Stock market daily data'}, {id: 'imp', key: 'imp', label: 'Import files & folders'}, {id: 'anrb', key: 'anrb', label: 'NRB folder update'}, {id: 'entry', key: 'entry', label: 'Data entry'}, {id: 'data', key: 'data', label: 'All data'}, {id: 'sdata', key: 'sdata', label: 'Stock prices & screener'}, {id: 'afloor', key: 'afloor', label: 'Floorsheet (brokers)'}, {id: 'qseries', key: 'qseries', label: 'Quant series'}]},
+  {id: 'adata', label: 'Data', children: [{id: 'asrc', key: 'asrc', label: 'Online sources (automatic)'}, {id: 'amarket', key: 'amarket', label: 'Stock market daily data'}, {id: 'acomp', key: 'acomp', label: 'Company financials'}, {id: 'imp', key: 'imp', label: 'Import files & folders'}, {id: 'anrb', key: 'anrb', label: 'NRB folder update'}, {id: 'entry', key: 'entry', label: 'Data entry'}, {id: 'data', key: 'data', label: 'All data'}, {id: 'sdata', key: 'sdata', label: 'Stock prices & screener'}, {id: 'afloor', key: 'afloor', label: 'Floorsheet (brokers)'}, {id: 'qseries', key: 'qseries', label: 'Quant series'}]},
   {id: 'acontent', label: 'Content', children: [{id: 'amenu', key: 'amenu', label: 'Menus & pages'}, {id: 'anotice', key: 'anotice', label: 'Notices'}, {id: 'apubs', key: 'apubs', label: 'Research & Publications'}, {id: 'aabout', key: 'aabout', label: 'About Us'}, {id: 'alib', key: 'alib', label: 'File library'}]},
   {id: 'aset', label: 'Settings', key: 'aset'}];
 function siteDb() { const db = Store.db; db.site = db.site || {}; const s = db.site; s.pages = s.pages || {}; s.brand = s.brand || {}; db.notices = db.notices || []; db.pubs = db.pubs || []; db.library = db.library || []; db.floor = db.floor || []; s.brokers = s.brokers || {};
@@ -85,9 +85,13 @@ function siteDb() { const db = Store.db; db.site = db.site || {}; const s = db.s
       MACRO_KEYS.forEach(k => { if (!moved.some(x => x.key === k) && !JSON.stringify(s.menu).includes(`"key":"${k}"`)) moved.push({id: k, key: k}); }); moved.sort((a, b) => MACRO_KEYS.indexOf(a.key) - MACRO_KEYS.indexOf(b.key));
       s.menu.splice(Math.max(0, Math.min(at < 0 ? 1 : at, s.menu.length)), 0, {id: 'macro', label: 'Macroeconomic Indicators', children: moved}); }
     s.menuVer = 2; }
+  if (s.menuVer < 3) {   // v3: Today's market merged into Market overview, RRG moved inside Technical
+    const drop = x => !['stk-daily', 'stk-rrg'].includes(x.key); s.menu = s.menu.filter(drop); s.menu.forEach(x => { if (x.children) x.children = x.children.filter(drop); }); s.menuVer = 3; }
+  if (s.menuVer < 4) {   // v4: source pages regrouped into Other datasets, Insurance and Health
+    const drop = x => !['gx-nrb', 'gx-gov', 'gx-nso', 'gx-intl', 'gx-oth'].includes(x.key); s.menu = s.menu.filter(drop); s.menu.forEach(x => { if (x.children) x.children = x.children.filter(drop); }); s.menuVer = 4; }
   // make sure every built-in page exists somewhere (new versions may add some); never re-add custom items
   const have = new Set(); const walk = l => l.forEach(x => { if (x.key) have.add(x.key); (x.children || []).forEach(c => { if (c.key) have.add(c.key); }); }); walk(s.menu);
-  DEFAULT_MENU().forEach(top => { if (top.key && !have.has(top.key)) s.menu.push(top); (top.children || []).forEach(c => { if (!have.has(c.key)) { let parent = s.menu.find(x => x.id === top.id); if (!parent) { parent = {id: top.id, label: top.label, children: [], tool: top.tool}; s.menu.push(parent); } (parent.children = parent.children || []).push(c); } }); });
+  DEFAULT_MENU().forEach(top => { if (top.key && !have.has(top.key)) s.menu.push(top); (top.children || []).forEach(c => { if (!have.has(c.key)) { let parent = s.menu.find(x => x.id === top.id); if (!parent) { parent = {id: top.id, label: top.label, children: [], tool: top.tool}; s.menu.push(parent); } const kids = parent.children = parent.children || [], dk = top.children.map(x => x.key), prev = dk.slice(0, dk.indexOf(c.key)).reverse().find(k => kids.some(x => x.key === k)); kids.splice(prev ? kids.findIndex(x => x.key === prev) + 1 : kids.length, 0, c); have.add(c.key); } }); });
   return s; }
 const navLabel = x => x.label || BUILTIN[x.key] || (x.page && Store.db.site.pages[x.page]?.title) || 'Untitled';
 const itemKey = x => x.key || (x.page ? 'page:' + x.page : null);
@@ -103,7 +107,7 @@ function siteResolve(k) {
   const t = findTop(k); if (t && (IS_ADMIN || !t.hidden)) return k;
   if (k && k.startsWith('page:') && Store.db.site?.pages?.[k.slice(5)]) return k;   // a page not in the menu (linked from another page)
   const first = tree.find(x => !x.hidden && topKeys(x).length); return first ? topKeys(first)[0] : 'ov'; }
-const ADMIN_ONLY = new Set(['aabout', 'amarket', 'data', 'entry', 'imp', 'ahome', 'amenu', 'anotice', 'apubs', 'afloor', 'alib', 'aset', 'anrb', 'sdata', 'qseries']);
+const ADMIN_ONLY = new Set(['asrc', 'acomp', 'aabout', 'amarket', 'data', 'entry', 'imp', 'ahome', 'amenu', 'anotice', 'apubs', 'afloor', 'alib', 'aset', 'anrb', 'sdata', 'qseries']);
 function buildNav() {
   const tabs = $('#tabs'), tree = menuTree();
   tabs.innerHTML = tree.filter(t => IS_ADMIN || !t.hidden).map(t => t.url ? `<button role="tab" data-url="${esc(t.url)}">${esc(navLabel(t))} ↗</button>` : `<button role="tab" data-top="${esc(t.id)}" class="${t.tool ? 'tool' : ''}">${esc(navLabel(t))}</button>`).join('')

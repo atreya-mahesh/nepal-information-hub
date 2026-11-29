@@ -8,7 +8,7 @@
    parser, plus the auditor's report and (life insurers) the actuarial report. Depends on reports.js, fin-core.js, nepal-geo.js. */
 'use strict';
 const SV = {sec: 'auto', a: {}, docs: {}, projects: null, userRivers: null, mapSel: null, sym: null};
-const SV_SECTORS = [['general', 'General (DCF, DDM, RI, EVA)'], ['hydro', 'Hydropower'], ['cbank', 'Commercial bank'], ['dbank', 'Development bank'], ['finance', 'Finance company'], ['mfi', 'Microfinance'], ['nonlife', 'Non-life insurance'], ['life', 'Life insurance'], ['trading', 'Trading'], ['mfg', 'Manufacturing']];
+const SV_SECTORS = [['general', 'General (DCF, DDM, RI, EVA)'], ['ff3', 'Fama–French 3-factor'], ['hydro', 'Hydropower'], ['cbank', 'Commercial bank'], ['dbank', 'Development bank'], ['finance', 'Finance company'], ['mfi', 'Microfinance'], ['nonlife', 'Non-life insurance'], ['life', 'Life insurance'], ['trading', 'Trading'], ['mfg', 'Manufacturing']];
 const SV_FROM_SECTOR = {'Hydro Power': 'hydro', 'Commercial Banks': 'cbank', 'Development Banks': 'dbank', 'Finance': 'finance', 'Microfinance': 'mfi', 'Non Life Insurance': 'nonlife', 'Life Insurance': 'life', 'Tradings': 'trading', 'Manufacturing And Processing': 'mfg'};
 const SV_PEER_SECTOR = {hydro: 'Hydro Power', cbank: 'Commercial Banks', dbank: 'Development Banks', finance: 'Finance', mfi: 'Microfinance', nonlife: 'Non Life Insurance', life: 'Life Insurance', trading: 'Tradings', mfg: 'Manufacturing And Processing'};
 const svF = (v, d = 2) => isNum(v) ? fmt(v, d) : '–';
@@ -365,11 +365,11 @@ function renderValuation() {
   const docs = [RP.pages?.length ? `Annual report: <b>${esc(RP.name)}</b>${RP.sym ? ' (' + esc(RP.sym) + ')' : ''}` : 'No annual report loaded', SV.docs.auditName ? `Auditor's report: <b>${esc(SV.docs.auditName)}</b>` : '', SV.docs.actName ? `Actuarial report: <b>${esc(SV.docs.actName)}</b>` : ''].filter(Boolean);
   b.innerHTML = `<div class="card wide"><div class="chead"><div><h2>Valuation</h2><p class="sub">Pick the company and the valuation approach for its sector. ${fr ? `${esc(sym)} is listed under <b>${esc(fr.sector)}</b>.` : ''} Sector models read the annual report or Excel statements (SOFP, SOPL, SOCIE, SOCF) in English, Preeti-font Nepali or Unicode Nepali, plus the auditor's and actuarial reports.</p></div>
     <div class="ctrls"><label class="sub" for="vSym">Company</label><input id="vSym" list="vSyms" value="${esc(sym)}" style="width:110px"><datalist id="vSyms">${cands.map(s => `<option value="${esc(s)}">`).join('')}</datalist></div></div>
-    <div class="subnav" id="svSec" style="flex-wrap:wrap">${SV_SECTORS.map(([k, l]) => `<button data-s="${k}" aria-selected="${sec === k}">${l}${k === auto ? ' ★' : ''}</button>`).join('')}</div>
+    <div class="subnav" id="svSec" style="flex-wrap:wrap">${SV_SECTORS.map(([k, l]) => `<button data-s="${k}" aria-selected="${sec === k}">${l}</button>`).join('')}</div>
     <details class="panel" ${RP.pages?.length ? '' : 'open'}><summary><span>Reports for <b>${esc(sym)}</b>: ${docs.join(' · ')}</span></summary><div>
       <div class="form" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))"><div class="f"><label for="svDocAR">Annual report / Excel statements</label><input id="svDocAR" type="file" accept=".pdf,.xlsx,.xls,.csv,.txt"></div><div class="f"><label for="svDocAud">Auditor's report (if separate)</label><input id="svDocAud" type="file" accept=".pdf,.txt,.xlsx"></div><div class="f"><label for="svDocAct">Actuarial report (life insurers)</label><input id="svDocAct" type="file" accept=".pdf,.txt,.xlsx"></div>
       <div class="f"><label for="svLang">Language / font</label><select id="svLang"><option value="auto">Detect (English, Preeti, Unicode Nepali)</option><option value="en">English</option><option value="preeti">Nepali — Preeti font</option><option value="unicode">Nepali — Unicode</option></select></div><div class="f"><label for="svUnit">Amounts in</label><select id="svUnit"><option value="auto">Detect</option><option value="1">Rs</option><option value="1000">Rs '000</option><option value="100000">Rs lakh</option><option value="1000000">Rs million</option><option value="10000000">Rs crore</option></select></div></div>
-      <p class="sub" id="svDocMsg">The annual report is shared with the <b>Annual reports</b> tab (statements, ratios, AI analysis). ★ marks the approach for the company's listed sector.</p></div></details></div>
+      <p class="sub" id="svDocMsg">The annual report is shared with the <b>Annual reports</b> tab (statements, ratios, AI analysis).</p></div></details></div>
     <div id="svHost" style="display:grid;gap:18px"></div><div id="svAudit"></div>`;
   $('#svLang').value = RP.lang || 'auto'; $('#svUnit').value = RP.unit || 'auto';
   $('#svSec').onclick = e => { const x = e.target.closest('button'); if (!x) return; SV.sec = x.dataset.s; SV.ran = false; renderValuation(); };
@@ -383,6 +383,7 @@ function renderValuation() {
   if (!SV.docs.audit && RP.pages?.length) SV.docs.audit = svAudit(RP.pages);
   const host = $('#svHost'); if (SV.secShown !== sec) { SV.ran = false; SV.secShown = sec; }
   if (sec === 'general') { valGeneral(host); }
+  else if (sec === 'ff3') svFF3(host, sym);
   else if (sec === 'hydro') svHydro(host, sym);
   else if (BK_CLASS[sec]) svBank(host, sec, sym);
   else if (sec === 'nonlife') svNonlife(host, sym);
