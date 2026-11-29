@@ -299,16 +299,17 @@ async function renderOvToday() {
   try { const nb = (typeof tsBarsBySymbol === 'function' ? tsBarsBySymbol().get('NEPSE') : null) || [], L = nb[nb.length - 1], P = nb[nb.length - 2];
     if (L) { const day = Market.data?.days?.[L.t], to = day ? day.reduce((s_, r) => s_ + (typeof r[6] === 'number' && !/^(NEPSE|BANKING|SENSITIVE|FLOAT|SENFLOAT|DEVBANK|FINANCE|HOTELS|HYDROPOWER|INVESTMENT|LIFEINSU|MANUFACTURE|MICROFINANCE|MUTUAL|NONLIFEINSU|OTHERS|TRADING)$/.test(r[0]) ? r[6] : 0), 0) : null;
       tile('NEPSE index', fmt(L.c, 2), `${L.t}${to ? ' · turnover Rs ' + fmtBig(to) : ''}`, chg(L.c, isNum(L.pc) && L.pc > 0 ? L.pc : P?.c), 'stk-market'); } } catch (e) {}
-  const [gs, fu, fx] = await Promise.all(['gold_silver', 'fuel_prices', 'nrb-forex'].map(f => srcJson(`data/sources/datasets/${f}.json`).catch(() => null)));
+  const [gs, fu, fx, fd] = await Promise.all(['gold_silver', 'fuel_prices', 'nrb-forex', 'fedan_rates'].map(f => srcJson(`data/sources/datasets/${f}.json`).catch(() => null)));
   const latestOf = (dsj, rx) => { if (!dsj?.rows) return null; const lastD = {}; dsj.rows.forEach(r => { if (rx.test(r.item) && (!lastD[r.item] || r.date > lastD[r.item])) lastD[r.item] = r.date; }); const it = Object.keys(lastD).sort((a, b) => lastD[b].localeCompare(lastD[a]) || a.length - b.length)[0]; if (!it) return null;
     const rs = dsj.rows.filter(r => r.item === it).sort((a, b) => a.date < b.date ? -1 : 1), L = rs[rs.length - 1], P = [...rs].reverse().find(r => r.value !== L.value); return {L, P, it}; };
   [['Fine gold (per tola)', /fine\s*gold.*tola|gold.*tola/i], ['Silver (per tola)', /silver.*tola/i]].forEach(([k, rx]) => { const x = latestOf(gs, rx); if (x) tile(k, 'Rs ' + fmt(x.L.value, 0), x.L.date, x.P ? chg(x.L.value, x.P.value) : null, 'gx-px'); });
   [['Petrol (per litre)', /petrol.*(kathmandu|ktm)|^petrol/i], ['Diesel (per litre)', /diesel.*(kathmandu|ktm)|^diesel/i], ['LP gas (per cylinder)', /lp\s*gas.*(kathmandu|ktm)|^lp\s*gas/i]].forEach(([k, rx]) => { const x = latestOf(fu, rx); if (x) tile(k, 'Rs ' + fmt(x.L.value, 2), x.L.date, x.P ? chg(x.L.value, x.P.value) : null, 'gx-px'); });
   if (fx?.rows?.length) { const rs = fx.rows.filter(r => isNum(r.usd_sell)), L = rs[rs.length - 1], P = rs[rs.length - 2]; if (L) tile('US dollar (NRB selling)', 'Rs ' + fmt(L.usd_sell, 2), L.date, P ? chg(L.usd_sell, P.usd_sell) : null, 'ext'); }
+  { const x = latestOf(fd, /^USD buying \(2 PM\)/i) || latestOf(fd, /^USD/i); if (x) tile('USD remittance (FEDAN)', 'Rs ' + fmt(x.L.value, 2), x.L.date, x.P ? chg(x.L.value, x.P.value) : null, 'gx-px'); }
   if (!tiles.length) { box.hidden = true; return; } box.hidden = false;
-  box.innerHTML = `<div class="chead"><div><h2>Today</h2><p class="sub">Latest NEPSE session, gold & silver, fuel prices and the dollar rate — each with the date it applies to.</p></div></div>
+  box.innerHTML = `<div class="chead"><div><h2>Today</h2><p class="sub">Latest NEPSE session, gold & silver, fuel prices and dollar rates — each with the date it applies to.</p></div></div>
     <div class="kpis kpis-row" style="margin:0">${tiles.map(t => `<a class="kpi" href="#${t.href}" onclick="show('${t.href}');return false" style="text-decoration:none;color:inherit"><span class="k">${esc(t.k)}</span><span class="v">${esc(t.v)}</span><span class="d">${isNum(t.c) ? `<span class="chip ${t.c > 0 ? 'up' : t.c < 0 ? 'dn' : 'nt'}">${t.c > 0 ? '▲' : t.c < 0 ? '▼' : '■'} ${Math.abs(t.c).toFixed(2)}%</span> ` : ''}${esc(t.d || '')}</span></a>`).join('')}</div>
-    <p class="src">Sources: NEPSE · FENEGOSIDA · Nepal Oil Corporation · Nepal Rastra Bank. Change is against the previous session / previous price.</p>`;
+    <p class="src">Sources: NEPSE · FENEGOSIDA · Nepal Oil Corporation · Nepal Rastra Bank · FEDAN. Change is against the previous session / previous price.</p>`;
 }
 function renderOv() {
   renderOvToday().catch(e => console.warn('today', e));

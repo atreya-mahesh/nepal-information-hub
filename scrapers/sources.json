@@ -425,78 +425,33 @@
    "id": "gold-silver",
    "group": "Prices",
    "name": "Gold & silver rates (FENEGOSIDA)",
-   "kind": "prices",
+   "kind": "fenegosida",
+   "url": "https://www.fenegosida.org",
+   "api": "https://api.fenegosida.org/api/website/v1",
    "dataset": "gold_silver",
-   "title": "Gold and silver prices (FENEGOSIDA)",
-   "source": "Federation of Nepal Gold and Silver Dealers' Association (fenegosida.org)",
-   "unit": "Rs",
-   "value_label": "Price (Rs)",
    "years": 3,
-   "max_minutes": 10,
-   "pages": [
-    {
-     "url": "https://www.fenegosida.org/history",
-     "label": ""
-    },
-    {
-     "url": "https://www.fenegosida.org/",
-     "label": "",
-     "today": [
-      [
-       "Fine gold (9999) per tola",
-       "fine\\s*gold\\s*(?:\\(\\s*9{3,4}\\.?9?\\s*\\))?[^0-9]{0,60}?(?:per\\s*1?\\s*tola|tola)[^0-9]{0,30}?(?:nrs?\\.?|rs\\.?)?\\s*([\\d,]{4,})"
-      ],
-      [
-       "Tejabi gold per tola",
-       "tejabi\\s*gold[^0-9]{0,60}?(?:per\\s*1?\\s*tola|tola)[^0-9]{0,30}?(?:nrs?\\.?|rs\\.?)?\\s*([\\d,]{4,})"
-      ],
-      [
-       "Silver per tola",
-       "silver[^0-9]{0,60}?(?:per\\s*1?\\s*tola|tola)[^0-9]{0,30}?(?:nrs?\\.?|rs\\.?)?\\s*([\\d,]{3,})"
-      ],
-      [
-       "Fine gold (9999) per 10 g",
-       "fine\\s*gold\\s*(?:\\(\\s*9{3,4}\\.?9?\\s*\\))?[^0-9]{0,60}?per\\s*10\\s*g[a-z]*[^0-9]{0,30}?(?:nrs?\\.?|rs\\.?)?\\s*([\\d,]{4,})"
-      ],
-      [
-       "Silver per 10 g",
-       "silver[^0-9]{0,60}?per\\s*10\\s*g[a-z]*[^0-9]{0,30}?(?:nrs?\\.?|rs\\.?)?\\s*([\\d,]{3,})"
-      ]
-     ]
-    }
-   ],
-   "url": "https://www.fenegosida.org"
+   "max_minutes": 20
   },
   {
    "id": "fuel-prices",
    "group": "Prices",
    "name": "Fuel prices (Nepal Oil Corporation)",
-   "kind": "prices",
+   "kind": "noc",
+   "url": "https://www.noc.org.np",
+   "api": "https://noc.org.np/api",
    "dataset": "fuel_prices",
-   "title": "Fuel prices (Nepal Oil Corporation)",
-   "source": "Nepal Oil Corporation (noc.org.np)",
-   "unit": "Rs per litre / cylinder",
-   "value_label": "Price (Rs)",
-   "max_minutes": 10,
-   "pages": [
-    {
-     "url": "https://www.noc.org.np/fuel-prices/petrol",
-     "label": "Petrol"
-    },
-    {
-     "url": "https://www.noc.org.np/fuel-prices/diesel",
-     "label": "Diesel"
-    },
-    {
-     "url": "https://www.noc.org.np/fuel-prices/lp-gas",
-     "label": "LP gas"
-    },
-    {
-     "url": "https://www.noc.org.np/retail-prices",
-     "label": "Retail"
-    }
-   ],
-   "url": "https://www.noc.org.np"
+   "max_minutes": 8,
+   "endpoints": []
+  },
+  {
+   "id": "fedan",
+   "group": "Prices",
+   "name": "Remittance exchange rate (FEDAN)",
+   "kind": "fedan",
+   "url": "https://fedan.com.np",
+   "dataset": "fedan_rates",
+   "start": "2026-09-28",
+   "max_minutes": 10
   }
  ]
 }

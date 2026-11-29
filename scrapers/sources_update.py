@@ -840,6 +840,168 @@ class Harvest:
                        'note': src.get('note', 'Collected from the official website; each run keeps earlier days.'), 'full_crawl': TODAY if do_forms else full})
         return {'datasets': 1 if rows else 0, 'rows': len(rows), 'new_rows': len(rows) - n0, 'pages_with_data': pages_ok, **({'errors': errs[:6]} if errs else {})}
 
+    def run_fedan(self, src):
+        """FEDAN average remittance buying rate: fedan.com.np/exchange-rates/history?date=YYYY-MM-DD (10 AM and 2 PM
+        tables). Fetches every day after the last one stored (history starts 28 Sep 2026)."""
+        dp = os.path.join(OUT, 'datasets', src.get('dataset', 'fedan_rates') + '.json'); old = jload(dp, {'rows': []})
+        keep = {(r_['date'], r_['item']): r_ for r_ in old.get('rows', [])}; n0 = len(keep)
+        have = sorted({r_['date'] for r_ in old.get('rows', [])})
+        d = dt.date.fromisoformat(have[-1]) - dt.timedelta(days=2) if have else dt.date.fromisoformat(src.get('start', '2026-09-28'))
+        end = dt.date.today(); days = 0; errs = []
+        while d <= end and time.time() < self.deadline:
+            ds_ = d.isoformat()
+            try:
+                soup = BeautifulSoup(get(f"{src['url'].rstrip('/')}/exchange-rates/history", params={'date': ds_}, timeout=60).text, 'lxml')
+                for t in soup.find_all('table'):
+                    hdr = t.find_previous(string=re.compile(r'\d{1,2}\s*(AM|PM)', re.I)); slot = re.search(r'\d{1,2}(:\d{2})?\s*(AM|PM)', hdr or '', re.I)
+                    when = re.search(r'([A-Za-z]{3})\s+(\d{1,2}),\s*(\d{2,4})', hdr or ''); rd = ds_
+                    if when:
+                        mo = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].index(when.group(1).lower()[:3]) + 1 if when.group(1).lower()[:3] in 'janfebmaraprmayjunjulaugsepoctnovdec' else None
+                        y = int(when.group(3)); y = y + 2000 if y < 100 else y
+                        if mo:
+                            rd = f'{y:04d}-{mo:02d}-{int(when.group(2)):02d}'
+                    for tr in t.find_all('tr'):
+                        td = [' '.join(c.get_text(' ', strip=True).split()) for c in tr.find_all('td')]
+                        if len(td) < 3:
+                            continue
+                        code = (re.match(r'([A-Z]{3})', td[0]) or [None, td[0][:20]])[1]; unit = num(td[1]) or 1; rate = num(td[2])
+                        if rate:
+                            item = f"{code} buying{' (' + slot.group(0).upper() + ')' if slot else ''}"
+                            keep[(rd, item)] = {'date': rd, 'item': item, 'value': round(rate / unit, 4)}
+                days += 1
+            except Exception as e:
+                errs.append(f'{ds_}: {e}'[:120])
+            d += dt.timedelta(days=1); time.sleep(0.3)
+        rows = sorted(keep.values(), key=lambda r_: (r_['date'], r_['item']))
+        if rows:
+            jsave(dp, {'id': src.get('dataset', 'fedan_rates'), 'title': 'Remittance exchange rate (FEDAN average buying rate)', 'group': src.get('group', 'Prices'), 'period': 'date-cat',
+                       'cols': [{'k': 'date', 'label': 'Date', 't': 'date', 'key': True}, {'k': 'item', 'label': 'Currency / time', 't': 'text', 'key': True}, {'k': 'value', 'label': 'NPR per unit', 't': 'num'}],
+                       'keys': ['date', 'item'], 'rows': rows, 'source': 'Foreign Exchange and Money Dealers Association of Nepal (fedan.com.np)', 'unit': 'NPR', 'updated': TODAY,
+                       'note': 'Average buying rate for remittance, published at 10 AM and 2 PM; history from 28 Sep 2026.'})
+        return {'datasets': 1 if rows else 0, 'rows': len(rows), 'new_rows': len(rows) - n0, 'days_read': days, **({'errors': errs[:5]} if errs else {})}
+
+    def run_fenegosida(self, src):
+        """FENEGOSIDA gold & silver: api.fenegosida.org/api/website/v1/Dashboard/datewisehistory?date=YYYY-MM-DD.
+        First run goes back src['years'] years; later runs only fetch the days after the last one stored."""
+        api = src.get('api', 'https://api.fenegosida.org/api/website/v1').rstrip('/')
+        dp = os.path.join(OUT, 'datasets', src.get('dataset', 'gold_silver') + '.json'); old = jload(dp, {'rows': []})
+        keep = {(r_['date'], r_['item']): r_ for r_ in old.get('rows', [])}; n0 = len(keep)
+        have = sorted({r_['date'] for r_ in old.get('rows', [])}); end = dt.date.today()
+        d = dt.date.fromisoformat(have[-1]) - dt.timedelta(days=2) if have else end - dt.timedelta(days=int(365 * float(src.get('years', 3))))
+        def name(t):
+            t = str(t or ''); metal = 'Fine gold' if 'छापावाल' in t else 'Tejabi gold' if 'तेजाबी' in t else 'Silver' if 'चाँदी' in t or 'चांदी' in t else t.split('(')[0].strip()
+            unit = 'per 10 g' if ('१०' in t or '10' in t) and ('ग्राम' in t or 'gram' in t.lower()) else 'per tola' if 'तोला' in t or 'tola' in t.lower() else ''
+            return f'{metal} ({unit})' if unit else metal
+        days = empty = 0; errs = []; hdr = {'Accept': 'application/json', 'Referer': 'https://www.fenegosida.org/', 'Origin': 'https://www.fenegosida.org'}
+        while d <= end and time.time() < self.deadline:
+            ds_ = d.isoformat()
+            try:
+                r0 = get(f'{api}/Dashboard/datewisehistory', params={'date': ds_}, timeout=40, headers=hdr)
+                j = r0.json() if r0.status_code == 200 else []
+                items = j if isinstance(j, list) else (j.get('data') or j.get('result') or []) if isinstance(j, dict) else []
+                for it in items:
+                    v = num(it.get('baseRatePerGram') or it.get('rate') or it.get('price')); day_ = str(it.get('todayDate') or ds_)[:10]
+                    if v:
+                        nm = name(it.get('rateType')); keep[(day_, nm)] = {'date': day_, 'item': nm, 'value': v}
+                days += 1; empty += 0 if items else 1
+            except Exception as e:
+                errs.append(f'{ds_}: {e}'[:120])
+                if len(errs) > 20:
+                    break
+            d += dt.timedelta(days=1); time.sleep(0.15)
+        rows = sorted(keep.values(), key=lambda r_: (r_['date'], r_['item']))
+        if rows:
+            jsave(dp, {'id': src.get('dataset', 'gold_silver'), 'title': 'Gold and silver prices (FENEGOSIDA)', 'group': 'Prices', 'period': 'date-cat',
+                       'cols': [{'k': 'date', 'label': 'Date', 't': 'date', 'key': True}, {'k': 'item', 'label': 'Item', 't': 'text', 'key': True}, {'k': 'value', 'label': 'Price (Rs)', 't': 'num'}],
+                       'keys': ['date', 'item'], 'rows': rows, 'source': "Federation of Nepal Gold and Silver Dealers' Association (fenegosida.org)", 'unit': 'Rs', 'updated': TODAY,
+                       'note': 'Daily rates: fine (hallmark, छापावाल) gold and silver, per tola and per 10 grams. Days without trading have no rate.'})
+        return {'datasets': 1 if rows else 0, 'rows': len(rows), 'new_rows': len(rows) - n0, 'days_read': days, 'days_without_rate': empty, **({'errors': errs[:5]} if errs else {})}
+
+    def run_noc(self, src):
+        """Nepal Oil Corporation (noc.org.np, a Next.js site over a JSON API at noc.org.np/api). The fuel list comes from
+        the API; the price endpoints are found by trying the usual paths (or set "endpoints" in sources.json), and every
+        JSON list of records with a date and a price becomes rows of the fuel_prices dataset."""
+        api = src.get('api', 'https://noc.org.np/api').rstrip('/'); hdr = {'Accept': 'application/json', 'Referer': 'https://www.noc.org.np/'}
+        dp = os.path.join(OUT, 'datasets', src.get('dataset', 'fuel_prices') + '.json'); old = jload(dp, {'rows': []})
+        keep = {(r_['date'], r_['item']): r_ for r_ in old.get('rows', [])}; n0 = len(keep)
+        st_p = os.path.join(OUT, 'state', 'noc.json'); st = jload(st_p, {}); tried, worked, errs = 0, [], []
+        def jget(path):
+            nonlocal tried
+            tried += 1; r0 = get(path if path.startswith('http') else f'{api}/{path}', timeout=40, headers=hdr)
+            if r0.status_code != 200 or 'json' not in r0.headers.get('content-type', ''):
+                return None
+            return r0.json()
+        DATE = re.compile(r'^(\d{4})-(\d{2})-(\d{2})')
+        def eat(j, fuel_label=''):
+            got = 0
+            def walk(x, ctx):
+                nonlocal got
+                if isinstance(x, list):
+                    for v in x:
+                        walk(v, ctx)
+                elif isinstance(x, dict):
+                    lab = ctx
+                    for k in ('fuel_name', 'fuel', 'name', 'product', 'title'):
+                        v = x.get(k)
+                        if isinstance(v, dict):
+                            v = v.get('name')
+                        if isinstance(v, str) and v.strip() and not DATE.match(v):
+                            lab = (ctx + ' · ' if ctx and k not in ('fuel_name', 'fuel', 'product') else '') + re.sub(r'\s*/\s*(ltr|litre|kl|cylinder.*)$', '', v.strip(), flags=re.I)
+                            break
+                    dkey = next((k for k in ('effective_date', 'effective_from', 'date', 'price_date', 'applied_date', 'from_date', 'start_date', 'updated_at', 'created_at') if isinstance(x.get(k), str) and DATE.match(x[k])), None)
+                    nums = {k: num(v) for k, v in x.items() if isinstance(v, (int, float, str)) and re.search(r'price|rate|amount|value|cost', k, re.I) and num(v)}
+                    if dkey and nums:
+                        d = DATE.match(x[dkey]).group(0)
+                        for k, v in nums.items():
+                            item = ' · '.join(t for t in (fuel_label or lab, x.get('depot') if isinstance(x.get('depot'), str) else (x.get('depot') or {}).get('name') if isinstance(x.get('depot'), dict) else None, x.get('location') if isinstance(x.get('location'), str) else None, '' if len(nums) == 1 else k.replace('_', ' ')) if t)
+                            keep[(d, item)] = {'date': d, 'item': item or 'Fuel', 'value': v}; got += 1
+                    for k, v in x.items():
+                        if isinstance(v, (list, dict)):
+                            walk(v, lab)
+            walk(j, '')
+            return got
+        fuels = []
+        for path in src.get('fuel_paths', ['fuels', 'fuel-types', 'fuel', 'fuels?status=active']):
+            try:
+                j = jget(path)
+                lst = (j or {}).get('data') if isinstance(j, dict) else j
+                if isinstance(lst, list) and lst and isinstance(lst[0], dict) and 'slug' in lst[0]:
+                    fuels = lst; worked.append(path); break
+            except Exception as e:
+                errs.append(f'{path}: {e}'[:100])
+        cand = src.get('endpoints') or st.get('endpoints') or []
+        if not cand:   # probe the usual REST shapes once and remember the ones that answer with prices
+            gen = ['retail-prices', 'prices', 'fuel-prices', 'depot-prices', 'retail-price', 'fuel-price']
+            for f in fuels[:12]:
+                sl, fid = f.get('slug'), f.get('id')
+                gen += [f'fuel-prices/{sl}', f'fuels/{sl}', f'fuels/{sl}/prices', f'fuel-prices?fuel={sl}', f'fuel-prices?fuel_id={fid}', f'prices?fuel={sl}', f'retail-prices?fuel={sl}', f'fuel-price-histories?fuel_id={fid}']
+            cand = gen
+        found = []
+        for path in cand:
+            if time.time() > self.deadline:
+                break
+            try:
+                j = jget(path)
+                if j is None:
+                    continue
+                fl = next((re.sub(r'\s*/.*$', '', f.get('name', '')) for f in fuels if f.get('slug') and f['slug'] in path), '')
+                g = eat(j, fl)
+                if g:
+                    found.append(path); worked.append(path)
+            except Exception as e:
+                errs.append(f'{path}: {e}'[:100])
+            time.sleep(0.2)
+        if found:
+            st['endpoints'] = found; jsave(st_p, st)
+        rows = sorted(keep.values(), key=lambda r_: (r_['date'], r_['item']))
+        if rows:
+            jsave(dp, {'id': src.get('dataset', 'fuel_prices'), 'title': 'Fuel prices (Nepal Oil Corporation)', 'group': 'Prices', 'period': 'date-cat',
+                       'cols': [{'k': 'date', 'label': 'Date', 't': 'date', 'key': True}, {'k': 'item', 'label': 'Fuel / depot', 't': 'text', 'key': True}, {'k': 'value', 'label': 'Price (Rs)', 't': 'num'}],
+                       'keys': ['date', 'item'], 'rows': rows, 'source': 'Nepal Oil Corporation (noc.org.np)', 'unit': 'Rs per litre / cylinder', 'updated': TODAY,
+                       'note': 'Retail prices by fuel and depot, from the date each price took effect.'})
+        jsave(os.path.join(OUT, 'pagedata', src['id'], 'probe.json'), {'fuels': [f.get('slug') for f in fuels], 'worked': worked, 'tried': tried, 'errors': errs[:20]})
+        return {'datasets': 1 if rows else 0, 'rows': len(rows), 'new_rows': len(rows) - n0, 'fuels': len(fuels), 'endpoints_with_prices': found[:6], 'requests': tried, **({'errors': errs[:4]} if errs else {})}
+
     def run_worldbank(self, src):
         years, cols, done = {}, [{'k': 'year', 'label': 'Year', 't': 'text', 'key': True}], 0
         for code, label in WB_INDICATORS:
@@ -1157,14 +1319,14 @@ def main():
         t0 = time.time(); st = {'id': src['id'], 'group': src.get('group', ''), 'name': src['name'], 'url': src['url'], 'kind': src.get('kind', 'links'), 'run': TODAY}
         try:
             kind = src.get('kind', 'links')
-            res = H.run_forex(src) if kind == 'nrb_forex' else H.run_worldbank(src) if kind == 'worldbank' else H.run_nationaldata(src) if kind == 'nationaldata' else H.run_wb_bulk(src) if kind == 'wb_bulk' else H.run_imf(src) if kind == 'imf' else H.run_who(src) if kind == 'who' else H.run_wto(src) if kind == 'wto' else H.run_mof_dash(src) if kind == 'mof_dash' else H.run_census(src) if kind == 'census' else H.run_prices(src) if kind == 'prices' else H.run_links(src)
+            res = H.run_forex(src) if kind == 'nrb_forex' else H.run_worldbank(src) if kind == 'worldbank' else H.run_nationaldata(src) if kind == 'nationaldata' else H.run_wb_bulk(src) if kind == 'wb_bulk' else H.run_imf(src) if kind == 'imf' else H.run_who(src) if kind == 'who' else H.run_wto(src) if kind == 'wto' else H.run_mof_dash(src) if kind == 'mof_dash' else H.run_census(src) if kind == 'census' else H.run_prices(src) if kind == 'prices' else H.run_fedan(src) if kind == 'fedan' else H.run_fenegosida(src) if kind == 'fenegosida' else H.run_noc(src) if kind == 'noc' else H.run_links(src)
             st.update(res, ok=True)
             if time.time() >= H.deadline:
                 st.setdefault('errors', []).append('stopped at the time limit for this source; the rest comes next run')
         except Exception as e:
             st.update(ok=False, error=f'{type(e).__name__}: {e}'[:300])
         st['seconds'] = round(time.time() - t0, 1); status[src['id']] = st
-        log('  ->', {k: v for k, v in st.items() if k in ('ok', 'files', 'new_files', 'tables', 'rows', 'datasets', 'indicators', 'left', 'years_done', 'page_data', 'extra', 'names_only', 'new_rows', 'pages_with_data', 'error')})
+        log('  ->', {k: v for k, v in st.items() if k in ('ok', 'files', 'new_files', 'tables', 'rows', 'datasets', 'indicators', 'left', 'years_done', 'page_data', 'extra', 'names_only', 'new_rows', 'pages_with_data', 'days_read', 'days_without_rate', 'fuels', 'endpoints_with_prices', 'requests', 'errors', 'error')})
         write_catalog()                         # saved after every source, so stopping with Ctrl+C keeps what is done
     try:
         extract_zips(H.items, all_groups)
