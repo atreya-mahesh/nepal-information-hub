@@ -448,3 +448,12 @@ body.solo header.top,body.solo nav.tabs,body.solo #labNav,body.solo .chatfab,bod
 .lab-form label.opchk{display:flex;align-items:flex-start;gap:10px;flex-wrap:nowrap}
 .lab-form label.opchk input{flex:0 0 auto;width:18px;height:18px;margin-top:2px;accent-color:var(--accent)}
 @media (max-width:600px){body:has(#p-svy:not([hidden])) .chatfab,body:has(#p-enum:not([hidden])) .chatfab{display:none}}
+.lab-split{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:18px;align-items:start}
+.lab-side{position:sticky;top:12px}
+.lab-peek .lab-tiles{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+.lab-tile.locked{position:relative}
+.lab-tile.locked svg{opacity:.75}
+.lab-lock{position:absolute;top:10px;right:12px;font-size:14px;opacity:.8}
+.lab-flash{animation:labFlash 1s ease}
+@keyframes labFlash{0%,100%{box-shadow:none}30%{box-shadow:0 0 0 3px var(--accent)}}
+@media (max-width:860px){.lab-split{grid-template-columns:1fr}.lab-side{position:static}}

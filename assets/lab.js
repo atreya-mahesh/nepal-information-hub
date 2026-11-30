@@ -91,7 +91,14 @@ function labAuthWire(root) {
 /* ---------- workspace (single entry for the five tools + survey builder) ---------- */
 function renderWorkspace() {
   const p = $('#p-ws');
-  if (!labOk()) { p.innerHTML = `<div class="lab-wrap">${labAuthCard()}</div>`; labAuthWire(p); return; }
+  if (!labOk()) {   // show what is inside (locked), with sign-up / login beside it
+    p.innerHTML = `<div class="lab-split"><div class="card lab-peek"><div><h2>What's inside the Research workspace</h2><p class="sub">Six research tools for registered members. ${LABS.user ? 'Your account is waiting for approval.' : 'Sign up free (or log in) to open them.'}</p></div>
+      <div class="lab-tiles">${LAB_TOOLS.map(k => `<button class="lab-tile locked" data-peek="${k}" title="Log in to open">${labIcon(k, 34)}<span class="lab-lock" aria-hidden="true">🔒</span><b>${esc(labLabel(k))}</b><span>${esc(LAB_DESC[k])}</span></button>`).join('')}</div></div>
+      <div class="lab-side">${labAuthCard('Create a free account or log in. The administrator approves new accounts.')}</div></div>`;
+    labAuthWire(p);
+    p.querySelectorAll('[data-peek]').forEach(b => b.onclick = () => { const c = p.querySelector('.lab-auth'); c.scrollIntoView({behavior: 'smooth', block: 'center'}); c.classList.remove('lab-flash'); void c.offsetWidth; c.classList.add('lab-flash');
+      msg('#labAuthMsg', `Log in or sign up to open ${labLabel(b.dataset.peek)}.`, 'warn'); });
+    return; }
   p.innerHTML = `<div class="card wide"><div class="chead"><div><h2>Research workspace</h2><p class="sub">${IS_ADMIN ? 'Admin view: every tool is open.' : `Logged in as <b>${esc(LABS.user.name)}</b> · ${esc(LABS.user.email)}`}</p></div>
     ${IS_ADMIN ? '' : '<div class="ctrls"><button class="btn small ghost" id="labOut">Log out</button></div>'}</div>
     <div class="lab-tiles">${LAB_TOOLS.map(k => `<button class="lab-tile" data-go="${k}">${labIcon(k, 34)}<b>${esc(labLabel(k))}</b><span>${esc(LAB_DESC[k])}</span></button>`).join('')}</div></div>`;
