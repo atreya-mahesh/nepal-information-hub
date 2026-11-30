@@ -74,7 +74,7 @@ async function loadDb() {
   showStore();
 }
 /* the database without the daily-price rows (those live in data/market.json / IndexedDB) */
-const dbJson = db => JSON.stringify(db, (k, v) => k === 'rows' && Array.isArray(v) && v.length && v[v.length - 1] && v.some(r => r && r._m) ? v.filter(r => !r._m) : v);
+const dbJson = db => JSON.stringify(db, (k, v) => (k === 'rows' || k === 'segs') && Array.isArray(v) && v.length && v[v.length - 1] && v.some(r => r && r._m) ? v.filter(r => !r._m) : v);
 async function persist(silent) {
   if (!IS_ADMIN) { if (!silent) toast('This is the public dashboard — changes are not saved. Data and files are managed in the admin dashboard.'); return; }
   const db = Store.db; db.updated = new Date().toISOString();
@@ -1273,6 +1273,8 @@ const R = {ov: renderOv, real: renderReal, px: renderPx, ext: renderExt, fis: re
   about: () => renderAbout(), aabout: () => renderAboutAdmin(), datalib: () => renderDataLib(), asrc: () => renderSourcesAdmin(), acomp: () => renderCompAdmin(), amarket: () => renderMarketAdmin(), ahome: () => renderAdminHome(), amenu: () => renderMenuEditor(), anotice: () => renderNoticeAdmin(), apubs: () => renderPubsAdmin(), afloor: () => renderFloorAdmin(), alib: () => renderLibrary(), aset: () => renderAdminSettings(), anrb: () => renderNrbIngest(),
   sdata: () => { $('#p-sdata').innerHTML = '<div id="stockBody" style="display:grid;gap:18px"></div>'; renderStockData(); },
   qseries: () => { $('#p-qseries').innerHTML = '<div id="qsSrc"></div>'; qsRenderSources($('#qsSrc')); }};
+Object.assign(R, {ws: () => renderWorkspace(), sbuild: () => renderSurveyBuilder(), svy: () => renderParticipate(), enum: () => renderEnumApply(), alab: () => renderLabAdmin()});
+LAB_TOOLS.forEach(k => { const f = R[k]; R[k] = () => labGate(k, f); });
 STK_SUBS.concat([['daily'], ['rrg']]).forEach(([k]) => { R['stk-' + k] = () => { StkHub.sub = k; renderStockHub(true); }; });
 R.ind = () => renderIndExplorer();
 ['gx-px', 'gx-data', 'gx-ins', 'gx-health'].forEach(k => { R[k] = () => renderSrcPage(k); });
@@ -1304,7 +1306,7 @@ function applyTheme() {
 applyTheme();
 $('#thMode').onchange = e => { try { localStorage.setItem('nmm-theme', e.target.value); } catch (er) {} applyTheme(); };
 $('#thAccent').onchange = e => { try { localStorage.setItem('nmm-accent', e.target.value); } catch (er) {} applyTheme(); };
-const NO_REDRAW = ['asrc', 'acomp', 'aabout', 'amarket', 'data', 'entry', 'news', 'sem', 'analysis', 'imp', 'amenu', 'anotice', 'apubs', 'afloor', 'alib', 'aset', 'anrb', 'sdata', 'qseries', 'ahome'];
+const NO_REDRAW = ['ws', 'svy', 'enum', 'sbuild', 'alab', 'asrc', 'acomp', 'aabout', 'amarket', 'data', 'entry', 'news', 'sem', 'analysis', 'imp', 'amenu', 'anotice', 'apubs', 'afloor', 'alib', 'aset', 'anrb', 'sdata', 'qseries', 'ahome'];
 const redraw = () => { if (!Store.db) return; if (!NO_REDRAW.includes(cur)) { if (cur.startsWith('page:')) renderCustomPage(cur.slice(5)); else R[cur](); } else if (cur === 'analysis' && typeof anRedraw === 'function') anRedraw(); };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
 new MutationObserver(redraw).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'data-accent']});
@@ -1317,6 +1319,7 @@ new MutationObserver(redraw).observe(document.documentElement, {attributes: true
   await marketLoad(); marketInject(); try { await marketExtras(); } catch (e) { console.warn(e); }
   buildNav(); applyBrand();
   try { await newsBoot(); } catch (e) { console.error(e); }
+  try { await labInit(); } catch (e) { console.warn(e); }
   if (IS_ADMIN) autoSyncFolders().then(() => { if (Object.keys(Store.db.imports || {}).length) { afterDataChange(); if (!NO_REDRAW.includes(cur)) show(cur); } });
   const sm = ds('smi'); if (sm) $('#latestFy').innerHTML = `Latest annual data <b>FY ${esc(last(sm.rows)?.fy || '')}</b>`;
   let start = decodeURIComponent(location.hash.slice(1));

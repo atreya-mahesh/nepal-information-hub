@@ -62,20 +62,21 @@ const uid = p => (p || 'x') + Date.now().toString(36) + Math.random().toString(3
 /* ------------------------------ site config: menus, pages, brand ------------------------------ */
 const BUILTIN = {ov: 'Overview', real: 'Growth & output', demo: 'Demographics', px: 'Prices & wages', ext: 'External sector', fis: 'Public finance', bank: 'Banking & money', pay: 'Digital payments', 'gx-px': 'Gold, silver & fuel', 'gx-data': 'Other datasets', 'gx-ins': 'Insurance', 'gx-health': 'Health',
   'stk-market': 'Market overview', 'stk-ta': 'Technical', 'stk-fa': 'Fundamental', 'stk-val': 'Valuation', 'stk-rep': 'Annual reports', 'stk-broker': 'Broker analysis', 'stk-notice': 'Notices',
-  blog: 'Blog', articles: 'Articles', datalib: 'Data library', about: 'About Us', ind: 'Indicator explorer', analysis: 'Data analysis', study: 'Research workflow', quant: 'Quant lab', opt: 'Optimization lab', sem: 'Factor & SEM', cmp: 'Compare', news: 'News & sentiment', fg: 'Fear & Greed'};
+  blog: 'Blog', articles: 'Articles', datalib: 'Data library', about: 'About Us', ind: 'Indicator explorer', analysis: 'Data analysis', study: 'Research workflow', quant: 'Quant lab', opt: 'Optimization lab', sem: 'Factor & SEM', cmp: 'Compare', news: 'News & sentiment', fg: 'Fear & Greed', ws: 'Research workspace', svy: 'Participate in a survey', enum: 'Apply as an enumerator', sbuild: 'Survey builder', alab: 'Research lab members & surveys'};
+const WS_KEYS = ['analysis', 'study', 'quant', 'opt', 'sem', 'sbuild'];   // opened from the Research workspace (members only)
 const MACRO_KEYS = ['real', 'demo', 'px', 'ext', 'fis', 'bank', 'pay', 'gx-px', 'gx-data', 'gx-ins', 'gx-health'];
 const GROUP_IDS = ['macro', 'stock', 'pubs', 'lab'];
 const DEFAULT_MENU = () => [
   {id: 'ov', key: 'ov'},
   {id: 'macro', label: 'Macroeconomic Indicators', children: MACRO_KEYS.map(k => ({id: k, key: k}))},
-  {id: 'stock', label: 'Stock market', children: ['stk-market', 'stk-ta', 'stk-fa', 'stk-val', 'stk-rep', 'stk-broker', 'stk-notice'].map(k => ({id: k, key: k}))},
+  {id: 'stock', label: 'Stock market', children: ['stk-market', 'stk-ta', 'stk-fa', 'stk-val', 'stk-rep', 'stk-broker', 'news', 'fg', 'stk-notice'].map(k => ({id: k, key: k}))},
   {id: 'pubs', label: 'Research & Publications', children: [{id: 'blog', key: 'blog'}, {id: 'articles', key: 'articles'}, {id: 'datalib', key: 'datalib'}]},
-  {id: 'lab', label: 'Research lab', tool: true, children: ['ind', 'analysis', 'study', 'quant', 'opt', 'sem', 'cmp', 'news', 'fg'].map(k => ({id: k, key: k}))},
+  {id: 'lab', label: 'Research lab', tool: true, children: ['ind', 'ws', 'svy', 'enum', 'cmp'].map(k => ({id: k, key: k}))},
   {id: 'about', key: 'about'}];
 const ADMIN_MENU = [
   {id: 'ahome', label: 'Admin home', key: 'ahome'},
   {id: 'adata', label: 'Data', children: [{id: 'asrc', key: 'asrc', label: 'Online sources (automatic)'}, {id: 'amarket', key: 'amarket', label: 'Stock market daily data'}, {id: 'acomp', key: 'acomp', label: 'Company financials'}, {id: 'imp', key: 'imp', label: 'Import files & folders'}, {id: 'anrb', key: 'anrb', label: 'NRB folder update'}, {id: 'entry', key: 'entry', label: 'Data entry'}, {id: 'data', key: 'data', label: 'All data'}, {id: 'sdata', key: 'sdata', label: 'Stock prices & screener'}, {id: 'afloor', key: 'afloor', label: 'Floorsheet (brokers)'}, {id: 'qseries', key: 'qseries', label: 'Quant series'}]},
-  {id: 'acontent', label: 'Content', children: [{id: 'amenu', key: 'amenu', label: 'Menus & pages'}, {id: 'anotice', key: 'anotice', label: 'Notices'}, {id: 'apubs', key: 'apubs', label: 'Research & Publications'}, {id: 'aabout', key: 'aabout', label: 'About Us'}, {id: 'alib', key: 'alib', label: 'File library'}]},
+  {id: 'acontent', label: 'Content', children: [{id: 'amenu', key: 'amenu', label: 'Menus & pages'}, {id: 'anotice', key: 'anotice', label: 'Notices'}, {id: 'apubs', key: 'apubs', label: 'Research & Publications'}, {id: 'aabout', key: 'aabout', label: 'About Us'}, {id: 'alib', key: 'alib', label: 'File library'}, {id: 'alab', key: 'alab', label: 'Research lab members & surveys'}]},
   {id: 'aset', label: 'Settings', key: 'aset'}];
 function siteDb() { const db = Store.db; db.site = db.site || {}; const s = db.site; s.pages = s.pages || {}; s.brand = s.brand || {}; db.notices = db.notices || []; db.pubs = db.pubs || []; db.library = db.library || []; db.floor = db.floor || []; s.brokers = s.brokers || {};
   if (!Array.isArray(s.menu) || !s.menu.length) s.menu = DEFAULT_MENU();
@@ -89,6 +90,18 @@ function siteDb() { const db = Store.db; db.site = db.site || {}; const s = db.s
     const drop = x => !['stk-daily', 'stk-rrg'].includes(x.key); s.menu = s.menu.filter(drop); s.menu.forEach(x => { if (x.children) x.children = x.children.filter(drop); }); s.menuVer = 3; }
   if (s.menuVer < 4) {   // v4: source pages regrouped into Other datasets, Insurance and Health
     const drop = x => !['gx-nrb', 'gx-gov', 'gx-nso', 'gx-intl', 'gx-oth'].includes(x.key); s.menu = s.menu.filter(drop); s.menu.forEach(x => { if (x.children) x.children = x.children.filter(drop); }); s.menuVer = 4; }
+  if (s.menuVer < 5) {   // v5: News & sentiment and Fear & Greed moved from Research lab into Stock market
+    const mv = ['news', 'fg'], got = {}; const take = l => l.filter(x => { if (mv.includes(x.key) && !(x.children || []).length) { got[x.key] = x; return false; } return true; });
+    s.menu = take(s.menu); s.menu.forEach(x => { if (x.children) x.children = take(x.children); });
+    const st = s.menu.find(x => x.id === 'stock');
+    if (st) { st.children = st.children || []; const at = st.children.findIndex(c => c.key === 'stk-notice'); st.children.splice(at < 0 ? st.children.length : at, 0, ...mv.map(k => got[k] || {id: k, key: k})); }
+    else s.menu.push(...mv.map(k => got[k] || {id: k, key: k}));
+    s.menuVer = 5; }
+  if (s.menuVer < 6) {   // v6: the five research tools sit behind one "Research workspace" (members only); survey and enumerator pages added
+    const lab = s.menu.find(x => x.id === 'lab'); const drop = x => !WS_KEYS.includes(x.key);
+    s.menu = s.menu.filter(drop); s.menu.forEach(x => { if (x.children) x.children = x.children.filter(drop); });
+    if (lab) { lab.children = lab.children || []; const at = Math.min(lab.children.findIndex(c => c.key === 'ind') + 1 || 0, lab.children.length); ['ws', 'svy', 'enum'].forEach((k, i) => { if (!lab.children.some(c => c.key === k)) lab.children.splice(at + i, 0, {id: k, key: k}); }); }
+    s.menuVer = 6; }
   // make sure every built-in page exists somewhere (new versions may add some); never re-add custom items
   const have = new Set(); const walk = l => l.forEach(x => { if (x.key) have.add(x.key); (x.children || []).forEach(c => { if (c.key) have.add(c.key); }); }); walk(s.menu);
   DEFAULT_MENU().forEach(top => { if (top.key && !have.has(top.key)) s.menu.push(top); (top.children || []).forEach(c => { if (!have.has(c.key)) { let parent = s.menu.find(x => x.id === top.id); if (!parent) { parent = {id: top.id, label: top.label, children: [], tool: top.tool}; s.menu.push(parent); } const kids = parent.children = parent.children || [], dk = top.children.map(x => x.key), prev = dk.slice(0, dk.indexOf(c.key)).reverse().find(k => kids.some(x => x.key === k)); kids.splice(prev ? kids.findIndex(x => x.key === prev) + 1 : kids.length, 0, c); have.add(c.key); } }); });
@@ -104,16 +117,18 @@ function siteResolve(k) {
   const tree = menuTree();
   if (GROUP_IDS.includes(k) || tree.some(x => x.id === k && !itemKey(x) && (x.children || []).length)) { const t = tree.find(x => x.id === k); if (t) { let l = null; try { l = localStorage.getItem('nih-sub-' + k); } catch (e) {} const ks = topKeys(t); return ks.includes(l) ? l : ks[0]; } }
   if (!IS_ADMIN && ADMIN_ONLY.has(k)) return tree.find(t => !t.hidden && topKeys(t).length) ? topKeys(tree.find(t => !t.hidden && topKeys(t).length))[0] : 'ov';
+  if (WS_KEYS.includes(k)) return k;
   const t = findTop(k); if (t && (IS_ADMIN || !t.hidden)) return k;
   if (k && k.startsWith('page:') && Store.db.site?.pages?.[k.slice(5)]) return k;   // a page not in the menu (linked from another page)
   const first = tree.find(x => !x.hidden && topKeys(x).length); return first ? topKeys(first)[0] : 'ov'; }
-const ADMIN_ONLY = new Set(['asrc', 'acomp', 'aabout', 'amarket', 'data', 'entry', 'imp', 'ahome', 'amenu', 'anotice', 'apubs', 'afloor', 'alib', 'aset', 'anrb', 'sdata', 'qseries']);
+const ADMIN_ONLY = new Set(['alab', 'asrc', 'acomp', 'aabout', 'amarket', 'data', 'entry', 'imp', 'ahome', 'amenu', 'anotice', 'apubs', 'afloor', 'alib', 'aset', 'anrb', 'sdata', 'qseries']);
 function buildNav() {
   const tabs = $('#tabs'), tree = menuTree();
   tabs.innerHTML = tree.filter(t => IS_ADMIN || !t.hidden).map(t => t.url ? `<button role="tab" data-url="${esc(t.url)}">${esc(navLabel(t))} ↗</button>` : `<button role="tab" data-top="${esc(t.id)}" class="${t.tool ? 'tool' : ''}">${esc(navLabel(t))}</button>`).join('')
     + (IS_ADMIN ? `<a class="navlink" href="index.html" target="_blank" rel="noopener">Open user dashboard ↗</a>` : '');
 }
 function highlightNav(k) {
+  if (WS_KEYS.includes(k) && !findTop(k)) k = findTop('ws') ? 'ws' : k;
   const t = findTop(k); $$('#tabs button').forEach(b => b.setAttribute('aria-selected', !!t && b.dataset.top === t.id));
   const sub = $('#labNav'), kids = t ? topKeys(t) : [];
   if (t && kids.length > 1) { sub.hidden = false; sub.innerHTML = `<div class="lgrp">${(itemKey(t) ? [t] : []).concat(visibleKids(t)).map(c => c.url ? `<button data-url="${esc(c.url)}">${esc(navLabel(c))} ↗</button>` : `<button data-t="${esc(itemKey(c))}" aria-selected="${itemKey(c) === k}">${esc(itemKey(c) === itemKey(t) && t.overview ? t.overview : navLabel(c))}</button>`).join('')}</div>`; try { localStorage.setItem('nih-sub-' + t.id, k); } catch (e) {} }

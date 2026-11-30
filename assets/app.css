@@ -367,3 +367,84 @@ footer .credit a{color:inherit}
 .kpis-row .kpi .v,#p-ov>#kpis .kpi .v{font-size:clamp(16px,1.45vw,21px);white-space:nowrap}
 .kpis-row .kpi .k,#p-ov>#kpis .kpi .k{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kpis-row .kpi .d,#p-ov>#kpis .kpi .d{font-size:11.5px}
+
+/* ---------- Research lab: workspace, sign-up, survey builder, survey form (mobile first) ---------- */
+.lab-wrap{max-width:560px;margin:8px auto}
+.lab-auth{gap:14px}
+.lab-auth-head{display:flex;gap:12px;align-items:flex-start;color:var(--accent)}
+.lab-auth-head h2,.lab-auth-head p{color:var(--ink)}
+.lab-auth-head svg{flex:0 0 auto;margin-top:2px}
+.lab-form{display:grid;gap:12px}
+.lab-form.wide{grid-template-columns:1fr}
+.lab-form label{display:grid;gap:5px;font-size:13px;font-weight:500;color:var(--ink-2)}
+.lab-form label.opchk{display:flex;font-weight:400}
+.lab-form input:not([type=checkbox]):not([type=radio]),.lab-form textarea,.lab-form select,.svy-card input:not([type=checkbox]):not([type=radio]),.svy-card textarea,.svy-card select,.sb-settings input:not([type=checkbox]),.sb-settings select{font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);width:100%;min-width:0;box-sizing:border-box}
+.lab-form .btn[type=submit],.svy-submit{background:var(--accent);color:#fff;border-color:var(--accent);font-size:15px;padding:11px 16px;justify-content:center;width:100%}
+.lab-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.lab-tile{font:inherit;text-align:left;display:grid;gap:6px;align-content:start;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);color:var(--ink);cursor:pointer;transition:border-color .15s,transform .15s}
+.lab-tile svg{color:var(--accent)}
+.lab-tile b{font-size:15px}
+.lab-tile span{font-size:12.5px;color:var(--ink-2)}
+.lab-tile:hover{border-color:var(--accent);transform:translateY(-1px)}
+.sb-settings{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end}
+.sb-settings>label{display:grid;gap:4px;font-size:12.5px;color:var(--ink-2)}
+.sb-settings>label.opchk{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink)}
+.sb-settings input,.sb-settings select{font-size:14px!important;padding:6px 8px!important}
+.sbq{border-left:3px solid var(--accent)}
+.sbq.sec{border-left-color:var(--ink-3);background:var(--panel-2)}
+.sbq-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sbq-top select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+.sbq-n{font-weight:700;color:var(--accent);min-width:28px}
+.sb-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.lab-setup ol{padding-left:20px;display:grid;gap:8px}
+.svy-wrap{max-width:680px;margin:6px auto;display:grid;gap:14px}
+.svy-card{display:grid;gap:16px;background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:12px;padding:20px 18px;color:var(--ink);text-decoration:none}
+.svy-card h2{font-family:var(--display);font-size:22px;margin:0;line-height:1.25}
+.svy-card h3{margin:0;font-size:16px}
+.svy-desc{color:var(--ink-2);margin:0}
+.svy-q,.svy-sec{display:grid;gap:8px;padding-top:14px;border-top:1px solid var(--grid)}
+.svy-sec h3{font-size:17px;color:var(--accent)}
+.svy-sec p{margin:0;color:var(--ink-2)}
+.svy-l{font-weight:600;font-size:15px}
+.svy-h{font-size:13px;color:var(--ink-3)}
+.svy-req{color:var(--crit)}
+.svy-err{color:var(--crit);font-size:13px}
+.svy-opts{display:grid;gap:8px}
+.svy-opts.row{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+.svy-opt{display:flex;align-items:center;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;cursor:pointer;min-height:48px;box-sizing:border-box;font-size:15px}
+.svy-opt input{width:20px;height:20px;accent-color:var(--accent);flex:0 0 auto;margin:0}
+.svy-opt:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.svy-scale{display:flex;flex-wrap:wrap;gap:6px}
+.svy-pt{flex:1 0 40px}
+.svy-pt input,.svy-star input{position:absolute;opacity:0;pointer-events:none}
+.svy-pt span{display:flex;align-items:center;justify-content:center;height:46px;border:1px solid var(--line);border-radius:8px;font-weight:600;cursor:pointer}
+.svy-pt input:checked+span{background:var(--accent);color:#fff;border-color:var(--accent)}
+.svy-pt input:focus-visible+span,.svy-star input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+.svy-scale-l{display:flex;justify-content:space-between;font-size:12px;color:var(--ink-3)}
+.svy-stars{display:flex;gap:4px}
+.svy-star span{font-size:36px;line-height:1;color:var(--neutral);cursor:pointer;padding:2px}
+.svy-star.on span{color:#e2a400}
+.svy-geo-out{font-size:13px;color:var(--ink-2)}
+.svy-done{text-align:center;justify-items:center}
+.svy-tick{width:56px;height:56px;border-radius:50%;background:var(--good);color:#fff;display:flex;align-items:center;justify-content:center;font-size:30px}
+.svy-item{gap:6px;transition:border-color .15s}
+.svy-item p{margin:0;color:var(--ink-2)}
+.svy-item:hover{border-color:var(--accent)}
+.svy-go{color:var(--accent);font-weight:600}
+.svy-code{display:flex;gap:8px}
+.svy-code .btn{flex:0 0 auto}
+body.solo header.top,body.solo nav.tabs,body.solo #labNav,body.solo .chatfab,body.solo #banner{display:none!important}
+@media (max-width:600px){
+  .svy-card{padding:16px 14px;border-radius:10px}
+  .svy-wrap{margin:0 -4px}
+  .lab-tiles{grid-template-columns:1fr}
+  .sb-settings>label{flex:1 1 100%}
+}
+.svy-card .msg:empty,.lab-auth .msg:empty,.lab-form .msg:empty{display:none}
+#laMsg:empty,#sbMsg:empty{display:none}
+#laBody .tbl th,#laBody .tbl td,#sbList .tbl th,#sbList .tbl td,#laResp .tbl th,#laResp .tbl td,#sbBody .tbl th,#sbBody .tbl td{text-align:left}
+#laBody .tbl .num,#sbList .tbl .num{text-align:right}
+.lab-form label.svy-opt{display:flex;align-items:center;font-weight:400;color:var(--ink);font-size:15px}
+.lab-form label.opchk{display:flex;align-items:flex-start;gap:10px;flex-wrap:nowrap}
+.lab-form label.opchk input{flex:0 0 auto;width:18px;height:18px;margin-top:2px;accent-color:var(--accent)}
+@media (max-width:600px){body:has(#p-svy:not([hidden])) .chatfab,body:has(#p-enum:not([hidden])) .chatfab{display:none}}

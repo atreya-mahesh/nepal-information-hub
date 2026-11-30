@@ -135,7 +135,7 @@ def code_files():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--market', action='store_true'); ap.add_argument('--floorsheet', action='store_true'); ap.add_argument('--sources', action='store_true'); ap.add_argument('--code', action='store_true', help='upload the website code (pages, assets) from website/')
+    ap.add_argument('--market', action='store_true'); ap.add_argument('--floorsheet', action='store_true'); ap.add_argument('--sources', action='store_true'); ap.add_argument('--code', action='store_true', help='upload the website code (pages, assets) from website/'); ap.add_argument('--news', action='store_true', help='upload the daily news files (data/news)')
     ap.add_argument('--no-docs', action='store_true', help='with --sources: leave out the downloaded documents (PDF, Word, Excel originals); charts and tables still go')
     ap.add_argument('--batch', type=int, default=120, help='files per commit (default 120; progress is kept if the connection drops)')
     ap.add_argument('--months', type=int, default=2, help='how many recent months of prices to send (default 2)')
@@ -143,8 +143,8 @@ def main():
     a = ap.parse_args()
     global NO_DOCS
     NO_DOCS = a.no_docs
-    if not (a.market or a.floorsheet or a.sources or a.code):
-        a.market = a.floorsheet = a.sources = True
+    if not (a.market or a.floorsheet or a.sources or a.code or a.news):
+        a.market = a.floorsheet = a.sources = a.news = True
     if not os.path.exists(a.config):
         log(f'Missing {a.config}. Create it with owner, repo, branch, dir and token (see the top of this file).'); return 2
     c = json.load(open(a.config, encoding='utf-8')); c.setdefault('branch', 'main')
@@ -163,6 +163,8 @@ def main():
         files.update(fl)
     if a.sources:
         files.update(folder_files('sources'))
+    if a.news and os.path.isdir(os.path.join(DATA, 'news')):
+        files.update(folder_files('news'))
     if a.code:
         cf = code_files(); log(f'website code: {len(cf)} files'); files.update(cf)
     changed = {k: v for k, v in files.items() if have.get(repo.p(k)) != blob_sha(v)}

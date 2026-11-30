@@ -64,8 +64,19 @@ function autoCode(docList, codes, coder = 'Auto') {
   (docList || docs()).forEach(d => TX.sentences(d.text || '').forEach(s => rules.forEach(({c, re}) => { if (re.test(s.text)) { const k = d.doc_id + '|' + c.id + '|' + s.start + '|' + s.end + '|' + coder; if (!have.has(k)) { have.add(k); q.segs.push({id: TX.uuid(), doc: d.doc_id, start: s.start, end: s.end, code: c.id, coder, at: new Date().toISOString()}); n++; } } })));
   return n;
 }
+/* daily news written by scrapers/news_update.py (data/news/YYYY-MM.json); kept out of the saved database (_m) */
+const NWX = {ix: null, n: 0};
+async function newsLoadExt() {
+  const d = newsDs(); if (!d) return 0; const ix = await srcJson('data/news/index.json'); NWX.ix = ix; if (!ix || !(ix.months || []).length) return 0;
+  const ms = ix.months.slice(-25), parts = await Promise.all(ms.map(m => srcJson(`data/news/${m}.json`)));
+  const seen = new Set(), seenT = new Set(); d.rows.forEach(r => { if (r.url) seen.add(r.url); seenT.add((r.title || '').toLowerCase()); seen.add(r.doc_id); });
+  const add = []; parts.forEach(p => (p?.rows || []).forEach(r => { if (seen.has(r.doc_id) || (r.url && seen.has(r.url)) || seenT.has((r.title || '').toLowerCase())) return; seen.add(r.doc_id); seenT.add((r.title || '').toLowerCase()); add.push({...r, _m: true}); }));
+  if (add.length) { d.rows.push(...add); sortRows(d); } NWX.n = add.length; return add;
+}
 async function newsBoot() {
-  if (!newsDs()) return; const q = Q(); let ch = newsRefresh(false);
+  if (!newsDs()) return; const q = Q(); let ext = []; try { ext = await newsLoadExt() || []; } catch (e) { console.warn(e); }
+  let ch = newsRefresh(false);
+  if (ext.length) { const before = q.segs.length; autoCode(ext); q.segs.slice(before).forEach(s => s._m = true); }
   if (!q.autoSeeded) { autoCode(); q.autoSeeded = true; ch = true; }
   if (ch) await persist(true);
 }
@@ -112,6 +123,7 @@ function nwOverview() {
   const topC = Object.entries(cnt).sort((x, y) => y[1] - x[1])[0];
   kpis('#nwBody', []);
   b.innerHTML = `<div class="kpis" id="nwK"></div>
+  <div class="card wide" id="nwCmp"></div>
   <div class="grid2">
     <div class="card"><h2>Daily news sentiment index</h2><p class="sub">Average lexicon tone of the day's documents (−1 to +1); news on holidays counts toward the next NEPSE session</p><div class="cv"><canvas id="cNwIdx"></canvas></div></div>
     <div class="card"><h2>NEPSE over the same days</h2><p class="sub">Closing index on the sentiment index dates</p><div class="cv"><canvas id="cNwNepse"></canvas></div></div>
@@ -141,7 +153,65 @@ function nwOverview() {
   mk('cNwThemes', {type: 'bar', data: {labels: th.map(x => x.name), datasets: [bar('Segments', tc, th.map(x => x.color), {maxBarThickness: 16})]}, options: hbarOpts('', 0)});
   const lst = rs => rs.map(r => `<div style="padding:8px 0;border-bottom:1px solid var(--grid)"><a href="#" data-doc="${esc(r.doc_id)}"><b>${esc(r.title)}</b></a> ${toneChip(r.score)}<br><span class="sub">${esc(r.date)} · ${esc(r.source || '')}</span></div>`).join('');
   $('#nwTopPos').innerHTML = lst(D.slice().sort((a, c) => c.score - a.score).slice(0, 5)); $('#nwTopNeg').innerHTML = lst(D.slice().sort((a, c) => a.score - c.score).slice(0, 5));
+  nwCompare(D);
   b.querySelectorAll('[data-doc]').forEach(a => a.onclick = e => { e.preventDefault(); openDoc(a.dataset.doc); });
+}
+
+/* ---------- compare news: day / week / month / year ---------- */
+const NWC = {g: 'w'};
+const NWC_G = {d: ['Day', 'Today', 'Previous day', 30], w: ['Week', 'This week', 'Previous week', 26], m: ['Month', 'This month', 'Previous month', 24], y: ['Year', 'This year', 'Previous year', 10]};
+function nwPer(date, g) {
+  if (g === 'd') return date; if (g === 'm') return date.slice(0, 7); if (g === 'y') return date.slice(0, 4);
+  const t = new Date(date + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() - t.getUTCDay()); return t.toISOString().slice(0, 10);   // week starts Sunday (NEPSE week)
+}
+function nwPerPrev(key, g) {
+  if (g === 'y') return String(+key - 1);
+  if (g === 'm') { const [y, m] = key.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; }
+  const t = new Date(key + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() - (g === 'w' ? 7 : 1)); return t.toISOString().slice(0, 10);
+}
+const nwPerLabel = (k, g) => g === 'w' ? 'Week of ' + k : k;
+function nwStats(rs) {
+  const n = rs.length, sc = rs.map(r => r.score).filter(isNum), pos = rs.filter(r => r.label === 'Positive').length, neg = rs.filter(r => r.label === 'Negative').length;
+  return {n, tone: sc.length ? avg(sc) : null, pos: n ? pos / n : null, neg: n ? neg / n : null, net: n ? (pos - neg) / n : null};
+}
+function nwCompare(D) {
+  const host = $('#nwCmp'); if (!host) return; const q = Q(), t = T(), g = NWC.g, [gName, curL, prevL, nShow] = NWC_G[g];
+  const today = new Date(Date.now() + 5.75 * 3600e3).toISOString().slice(0, 10), lastD = last(D).date, stale = (new Date(today) - new Date(lastD)) / 864e5;
+  const by = new Map(); D.forEach(r => { const k = nwPer(r.date, g); if (!by.has(k)) by.set(k, []); by.get(k).push(r); });
+  const ref = lastD, curK = nwPer(ref, g), prevK = nwPerPrev(curK, g), cur = by.get(curK) || [], prev = by.get(prevK) || [], A = nwStats(cur), B = nwStats(prev);
+  // summary for all four horizons
+  const rowsAll = Object.keys(NWC_G).map(k => { const c = nwPer(ref, k), p = nwPerPrev(c, k), rc = D.filter(r => nwPer(r.date, k) === c), rp = D.filter(r => nwPer(r.date, k) === p); return {k, c, p, A: nwStats(rc), B: nwStats(rp)}; });
+  const sgn = v => isNum(v) ? (v > 0 ? '+' : '') + fmt(v, 2) : '–', pct = v => isNum(v) ? fmt(v * 100, 0) + '%' : '–';
+  const delta = (a, b, f, good = 1) => { if (!isNum(a) || !isNum(b)) return ''; const d = a - b; const c = d * good > 0 ? 'var(--good, #0ca30c)' : d * good < 0 ? 'var(--crit, #d03b3b)' : 'inherit'; return ` <span style="color:${c};font-size:.85em">(${d > 0 ? '▲' : d < 0 ? '▼' : '='} ${f(Math.abs(d))})</span>`; };
+  // themes: coded segments by theme, current vs previous period
+  const dDate = new Map(D.map(r => [r.doc_id, r.date])), th = q.codes.filter(c => !c.parent && c.name !== 'Tone (manual)');
+  const thCount = key => { const m = new Map(th.map(x => [x.id, new Set()])); q.segs.forEach(s => { const dd = dDate.get(s.doc); if (!dd || nwPer(dd, g) !== key) return; const c = codeBy(s.code); const tid = c ? (c.parent || c.id) : null; if (m.has(tid)) m.get(tid).add(s.doc); }); return th.map(x => m.get(x.id).size); };
+  const tcA = thCount(curK), tcB = thCount(prevK);
+  // series of the last periods
+  const keys = []; let k = curK; for (let i = 0; i < nShow; i++) { keys.unshift(k); k = nwPerPrev(k, g); }
+  const ser = keys.map(k2 => nwStats(by.get(k2) || []));
+  host.innerHTML = `<div class="chead"><div><h2>Compare the news: day, week, month, year</h2><p class="sub">The period of the latest news against the one before it. Week = Sunday to Saturday (NEPSE week). Tone is the average lexicon score (−1 to +1).</p></div>
+    <div class="ctrls"><div class="seg" id="nwcG">${Object.entries(NWC_G).map(([k2, v]) => `<button data-v="${k2}" aria-pressed="${k2 === g}">${v[0]}</button>`).join('')}</div></div></div>
+    <div class="readout"><span>Latest news: <b>${esc(lastD)}</b></span>${NWX.ix?.updated ? `<span>Daily news file updated <b>${esc(String(NWX.ix.updated).replace('T', ' '))}</b></span>` : ''}${stale > 2 ? `<span class="msg warn">No news for ${Math.round(stale)} days: run the daily update (quick-update-windows.bat) or wait for the website's daily news job.</span>` : ''}</div>
+    <div class="tw"><table class="tbl"><thead><tr><th>Horizon</th><th>Period</th><th class="num">Items</th><th class="num">Average tone</th><th class="num">Positive</th><th class="num">Negative</th><th class="num">Net tone</th></tr></thead><tbody>
+      ${rowsAll.map(x => `<tr${x.k === g ? ' style="background:var(--hover, rgba(0,0,0,.04))"' : ''}><td><b>${NWC_G[x.k][0]}</b></td><td>${esc(nwPerLabel(x.c, x.k))}<br><span class="sub">vs ${esc(nwPerLabel(x.p, x.k))}</span></td>
+        <td class="num">${x.A.n}<br><span class="sub">${x.B.n}</span></td><td class="num">${sgn(x.A.tone)}${delta(x.A.tone, x.B.tone, v => fmt(v, 2))}<br><span class="sub">${sgn(x.B.tone)}</span></td>
+        <td class="num">${pct(x.A.pos)}<br><span class="sub">${pct(x.B.pos)}</span></td><td class="num">${pct(x.A.neg)}${delta(x.A.neg, x.B.neg, v => fmt(v * 100, 0) + ' pts', -1)}<br><span class="sub">${pct(x.B.neg)}</span></td>
+        <td class="num">${sgn(x.A.net)}${delta(x.A.net, x.B.net, v => fmt(v, 2))}<br><span class="sub">${sgn(x.B.net)}</span></td></tr>`).join('')}</tbody></table></div>
+    <div class="grid2" style="margin-top:14px">
+      <div><h3 style="margin:0 0 4px">Tone by ${gName.toLowerCase()}</h3><p class="sub">Bars: average tone · line: number of items (right axis), last ${nShow} ${gName.toLowerCase()}s</p><div class="cv"><canvas id="cNwCmpSer"></canvas></div></div>
+      <div><h3 style="margin:0 0 4px">Topics: ${curL.toLowerCase()} vs ${prevL.toLowerCase()}</h3><p class="sub">News items touching each theme (auto-coded)</p><div class="cv"><canvas id="cNwCmpTh"></canvas></div></div>
+    </div>
+    <div class="grid2" style="margin-top:14px"><div><h3 style="margin:0 0 4px">${curL} · headlines (${cur.length})</h3><div id="nwCmpCur" style="max-height:320px;overflow:auto"></div></div>
+      <div><h3 style="margin:0 0 4px">${prevL} · headlines (${prev.length})</h3><div id="nwCmpPrev" style="max-height:320px;overflow:auto"></div></div></div>`;
+  $('#nwcG').onclick = e => { const b2 = e.target.closest('button'); if (!b2) return; NWC.g = b2.dataset.v; nwCompare(D); };
+  mk('cNwCmpSer', {type: 'bar', data: {labels: keys.map(k2 => g === 'w' ? k2.slice(5) : k2), datasets: [bar('Average tone', ser.map(s2 => s2.tone), ser.map(s2 => (s2.tone ?? 0) >= 0 ? t.good : t.crit), {maxBarThickness: 22, order: 2, yAxisID: 'y'}),
+    line('Items', ser.map(s2 => s2.n), t.ink, {type: 'line', order: 1, borderWidth: 1.5, pointRadius: 2, yAxisID: 'y2'})]},
+    options: {plugins: {tooltip: {callbacks: {label: c => c.datasetIndex === 0 ? ` Tone: ${sgn(c.parsed.y)}` : ` Items: ${c.parsed.y}`}}}, scales: {x: xCat(10), y: {suggestedMin: -0.5, suggestedMax: 0.5, title: {display: true, text: 'Tone', color: t.ink3}}, y2: {position: 'right', beginAtZero: true, grid: {display: false}, title: {display: true, text: 'Items', color: t.ink3}}}}});
+  mk('cNwCmpTh', {type: 'bar', data: {labels: th.map(x => x.name), datasets: [bar(curL, tcA, t.s[0], {maxBarThickness: 14}), bar(prevL, tcB, t.neutral, {maxBarThickness: 14})]}, options: {indexAxis: 'y', plugins: {tooltip: {callbacks: {label: c => ` ${c.dataset.label}: ${c.parsed.x} items`}}}, scales: {x: {beginAtZero: true}, y: {grid: {display: false}}}}});
+  const lst = rs => rs.length ? rs.slice().sort((a, c) => a.date < c.date ? 1 : a.date > c.date ? -1 : 0).slice(0, 60).map(r => `<div style="padding:6px 0;border-bottom:1px solid var(--grid)"><a href="#" data-doc="${esc(r.doc_id)}">${esc(r.title)}</a> ${toneChip(r.score)}<br><span class="sub">${esc(r.date)} · ${esc(r.source || '')}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener">open ↗</a>` : ''}</span></div>`).join('') : '<div class="empty">No news in this period.</div>';
+  $('#nwCmpCur').innerHTML = lst(cur); $('#nwCmpPrev').innerHTML = lst(prev);
+  host.querySelectorAll('[data-doc]').forEach(a => a.onclick = e => { e.preventDefault(); openDoc(a.dataset.doc); });
 }
 
 /* ---------- documents & coding ---------- */

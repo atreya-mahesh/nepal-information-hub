@@ -1,0 +1,22 @@
+{
+ "feeds": [
+  "https://english.onlinekhabar.com/feed",
+  "https://kathmandupost.com/rss",
+  "https://english.nepalnews.com/rss",
+  "https://myrepublica.nagariknetwork.com/rss",
+  "https://risingnepaldaily.com/rss"
+ ],
+ "google_news": [
+  "NEPSE",
+  "Nepal stock market",
+  "Nepal Rastra Bank",
+  "Nepal economy",
+  "Nepal remittance",
+  "Nepal inflation",
+  "Nepal budget",
+  "Nepal bank interest rate",
+  "SEBON Nepal",
+  "Nepal hydropower"
+ ],
+ "keywords": "economy, economic, nepse, stock, share, bank, nrb, rastra bank, inflation, remittance, budget, tax, revenue, trade, export, import, investment, interest rate, liquidity, loan, credit, gdp, hydropower, tourism, price, dividend, insurance, finance, fiscal, monetary, debt, customs, sebon, ipo, market"
+}
