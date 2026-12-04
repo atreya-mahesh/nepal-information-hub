@@ -457,3 +457,34 @@ body.solo header.top,body.solo nav.tabs,body.solo #labNav,body.solo .chatfab,bod
 .lab-flash{animation:labFlash 1s ease}
 @keyframes labFlash{0%,100%{box-shadow:none}30%{box-shadow:0 0 0 3px var(--accent)}}
 @media (max-width:860px){.lab-split{grid-template-columns:1fr}.lab-side{position:static}}
+
+/* Overview › Today: tiles that fit the screen, with a background picture */
+.today-grid{display:grid;grid-template-columns:repeat(var(--n,8),minmax(0,1fr));gap:10px}
+.today-tile{position:relative;overflow:hidden;text-decoration:none;color:inherit;padding:12px 12px 10px;min-height:118px;transition:border-color .15s,transform .15s}
+.today-tile:hover{border-color:var(--accent);transform:translateY(-1px)}
+.today-tile>span{position:relative;z-index:1}
+.today-tile .k{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.today-tile .v{font-size:clamp(15px,1.3vw,21px);white-space:nowrap}
+.today-tile .d{font-size:11px;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center}
+.kpi-ico{position:absolute;right:-6px;bottom:-8px;width:clamp(58px,5.2vw,80px);height:auto;opacity:.22;z-index:0;pointer-events:none}
+:root[data-theme="dark"] .kpi-ico{opacity:.3}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .kpi-ico{opacity:.3}}
+@media (max-width:1180px){.today-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:640px){.today-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.today-tile{min-height:104px}}
+
+/* Stock market › Market overview: bull / bear mood banner */
+#mhMood{margin-bottom:18px}
+.mood{display:flex;align-items:center;justify-content:space-between;gap:16px;overflow:hidden;position:relative}
+.mood-txt{display:grid;gap:4px;min-width:0}
+.mood-txt h2{font-size:24px;margin:0}
+.mood-txt p{margin:0;color:var(--ink-2)}
+.mood-tag{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3)}
+.mood-pics{display:flex;gap:10px;align-items:flex-end;flex:0 0 auto}
+.mood-pics svg{width:64px;height:auto;color:var(--neutral);opacity:.35;transition:all .3s}
+.mood-pics svg.on{width:104px;opacity:1}
+.mood-pics .mp-bull.on{color:var(--good)}
+.mood-pics .mp-bear.on{color:var(--crit)}
+.mood-bull{border-left:4px solid var(--good);background:linear-gradient(90deg,color-mix(in srgb,var(--good) 8%,var(--panel)),var(--panel) 60%)}
+.mood-bear{border-left:4px solid var(--crit);background:linear-gradient(90deg,color-mix(in srgb,var(--crit) 8%,var(--panel)),var(--panel) 60%)}
+.mood-flat{border-left:4px solid var(--neutral)}
+@media (max-width:600px){.mood{flex-direction:column;align-items:flex-start}.mood-pics svg.on{width:80px}.mood-pics svg{width:48px}}

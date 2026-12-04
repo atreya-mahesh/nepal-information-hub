@@ -148,9 +148,27 @@ function drawMarketPlan() {
     catch (e) { msg('#maSMsg', e.message, 'err'); $('#maSave').disabled = false; } };
 }
 /* ---------- user page: Stock market › Market overview = latest trading day (from the price store) + long-run index & sector views ---------- */
+const MOOD_SVG = {
+  bull: '<g fill="currentColor"><path d="M14 30c-8-4-12-14-8-22 3 8 10 12 20 13z"/><path d="M106 30c8-4 12-14 8-22-3 8-10 12-20 13z"/><path d="M24 22c10-6 62-6 72 0 8 6 8 16 4 24l-8 10c-2 18-10 34-32 34S30 74 28 56l-8-10c-4-8-4-18 4-24z"/></g><g fill="var(--panel)"><ellipse cx="44" cy="44" rx="5" ry="6"/><ellipse cx="76" cy="44" rx="5" ry="6"/><ellipse cx="60" cy="76" rx="18" ry="11"/></g><g fill="currentColor"><ellipse cx="53" cy="76" rx="3.4" ry="4.4"/><ellipse cx="67" cy="76" rx="3.4" ry="4.4"/></g><path d="M8 26l-6 2M112 26l6 2" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>',
+  bear: '<g fill="currentColor"><circle cx="26" cy="24" r="14"/><circle cx="94" cy="24" r="14"/><path d="M60 14c26 0 44 18 44 40s-16 40-44 40S16 76 16 54s18-40 44-40z"/></g><g fill="var(--panel)"><circle cx="26" cy="24" r="6"/><circle cx="94" cy="24" r="6"/><circle cx="44" cy="48" r="5"/><circle cx="76" cy="48" r="5"/><ellipse cx="60" cy="70" rx="17" ry="13"/></g><g fill="currentColor"><ellipse cx="60" cy="64" rx="7" ry="5"/><path d="M60 69v7M52 78c4 3 12 3 16 0" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round"/></g>'};
+function marketMood(host) {
+  const nb = (typeof tsBarsBySymbol === 'function' ? tsBarsBySymbol().get('NEPSE') : null) || [], L = nb[nb.length - 1], P = nb[nb.length - 2];
+  if (!L) { host.remove(); return; }
+  const prev = isNum(L.pc) && L.pc > 0 ? L.pc : P?.c, ch = isNum(prev) && prev ? (L.c / prev - 1) * 100 : null;
+  const w = nb.slice(-6), ch5 = w.length > 1 ? (L.c / w[0].c - 1) * 100 : null;
+  const day = Market.data?.days?.[L.t] || [], adv = day.filter(r => r[MF.pct] > 0 && !INDEX_SYMS.test(r[0])).length, dec = day.filter(r => r[MF.pct] < 0 && !INDEX_SYMS.test(r[0])).length;
+  const mood = !isNum(ch) || Math.abs(ch) < 0.15 ? 'flat' : ch > 0 ? 'bull' : 'bear';
+  const word = {bull: 'Bulls in charge', bear: 'Bears in charge', flat: 'Flat session'}[mood];
+  const pct = v => isNum(v) ? `${v > 0 ? '▲' : v < 0 ? '▼' : '■'} ${Math.abs(v).toFixed(2)}%` : '–';
+  host.className = 'card wide mood mood-' + mood;
+  host.innerHTML = `<div class="mood-txt"><span class="mood-tag">Market mood · ${esc(L.t)}</span><h2>${word}</h2>
+      <p>NEPSE closed at <b>${fmt(L.c, 2)}</b> <span class="chip ${ch > 0 ? 'up' : ch < 0 ? 'dn' : 'nt'}">${pct(ch)}</span>${isNum(ch5) ? ` · ${w.length - 1}-session change <b>${pct(ch5)}</b>` : ''}${adv + dec ? ` · ${adv} advances / ${dec} declines` : ''}</p></div>
+    <div class="mood-pics" aria-hidden="true"><svg viewBox="0 0 120 96" class="mp-bull ${mood === 'bull' ? 'on' : ''}">${MOOD_SVG.bull}</svg><svg viewBox="0 0 120 96" class="mp-bear ${mood === 'bear' ? 'on' : ''}">${MOOD_SVG.bear}</svg></div>`;
+}
 function renderMarketHub() {
   const b = $('#stockBody');
-  b.innerHTML = `<div id="mhDay" style="display:grid;gap:18px"></div><div id="mhLong" style="display:grid;gap:18px"></div>`;
+  b.innerHTML = `<div id="mhMood"></div><div id="mhDay" style="display:grid;gap:18px"></div><div id="mhLong" style="display:grid;gap:18px"></div>`;
+  try { marketMood($('#mhMood')); } catch (e) { console.warn(e); $('#mhMood')?.remove(); }
   renderMarketDaily($('#mhDay')); renderStock($('#mhLong'));
 }
 /* ---------- user page: Stock market › Today's market ---------- */

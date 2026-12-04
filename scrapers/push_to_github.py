@@ -95,6 +95,9 @@ def market_files(repo, months_back):
     months = sorted(set(ix.get('months', [])) | {k[len('data/market/'):-5] for k in out})
     if not rix or months != sorted(ix.get('months', [])):           # rewrite the index only when a month was added
         out['data/market/index.json'] = jbytes({**ix, 'v': 1, 'fields': m.get('fields') or FIELDS, 'months': months, 'updated': dt.datetime.now().isoformat(timespec='seconds'), 'source': 'nepalstock.com (from the admin computer)'})
+    fp = os.path.join(DATA, 'market', 'fundamentals.json')
+    if os.path.exists(fp):
+        out['data/market/fundamentals.json'] = open(fp, 'rb').read()
     cp = os.path.join(DATA, 'market', 'companies.json')
     if os.path.exists(cp):
         out['data/market/companies.json'] = open(cp, 'rb').read()

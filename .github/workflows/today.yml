@@ -1,0 +1,35 @@
+# Overview > Today: gold & silver (FENEGOSIDA), fuel (NOC), FEDAN and NRB dollar rates.
+# Every day at 12:00 noon Nepal time (06:15 UTC), and on demand (Actions tab > Today update > Run workflow).
+# GitHub may start a scheduled run a few minutes late. NEPSE has its own workflow (nepse.yml).
+name: Today update
+on:
+  schedule:
+    - cron: "15 6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: data-commit
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: scrapers/requirements.txt
+      - run: pip install -r scrapers/requirements.txt
+      - name: Gold, silver, fuel, FEDAN, NRB rates
+        run: python scrapers/sources_update.py --only gold-silver,fuel-prices,fedan,nrb-forex --max-minutes 25
+      - name: Commit
+        run: |
+          git config user.name "nih-data-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/sources || true
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Today $(TZ=Asia/Kathmandu date '+%Y-%m-%d %H:%M') NPT"
+          for i in 1 2 3; do git pull --rebase -X theirs && git push && break; sleep 5; done

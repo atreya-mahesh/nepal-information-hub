@@ -290,25 +290,48 @@ function emptyChart(id, msg) {
 }
 function clearEmpty(id) { const m = document.getElementById(id)?.parentElement.querySelector('.empty'); if (m) m.remove(); }
 
+/* company fundamentals written by scrapers/fundamentals_update.py (data/market/fundamentals.json); kept out of the saved database (_m) */
+async function fundLoadExt() {
+  const d = ds('stock_fundamentals'), j = await srcJson('data/market/fundamentals.json').catch(() => null); if (!d || !j?.rows?.length) return;
+  const have = new Set(d.rows.map(r => r.asof + '|' + r.symbol));
+  const add = j.rows.filter(r => r.symbol && !have.has((r.asof || j.asof) + '|' + r.symbol)).map(r => ({...r, asof: r.asof || j.asof, _m: true}));
+  if (add.length) { d.rows.push(...add); sortRows(d); }
+}
 /* ============================== OVERVIEW ============================== */
 function smiVal(prefix, back = 0) { const d = ds('smi'), c = colBy(d, prefix); if (!c) return null; const r = d.rows[d.rows.length - 1 - back]; return r ? r[c.k] : null; }
+/* background pictures for the Today tiles (drawn here, no image files) */
+const TODAY_ICO = {
+  nepse: '<g stroke-width="3"><line x1="14" y1="16" x2="14" y2="78" stroke="#1f9d55"/><rect x="7" y="30" width="14" height="32" fill="#1f9d55" stroke="#1f9d55"/><line x1="36" y1="24" x2="36" y2="86" stroke="#d64545"/><rect x="29" y="38" width="14" height="30" fill="#d64545" stroke="#d64545"/><line x1="58" y1="8" x2="58" y2="66" stroke="#1f9d55"/><rect x="51" y="18" width="14" height="34" fill="#1f9d55" stroke="#1f9d55"/><line x1="80" y1="2" x2="80" y2="52" stroke="#1f9d55"/><rect x="73" y="8" width="14" height="30" fill="#1f9d55" stroke="#1f9d55"/></g>',
+  gold: '<g fill="#e0a800" stroke="#9c7400" stroke-width="2" stroke-linejoin="round"><path d="M6 86 14 62h30l8 24z"/><path d="M48 86l8-24h30l8 24z"/><path d="M27 60l8-24h30l8 24z"/><path d="M14 62l3 4M44 62l-3 4M56 62l3 4M86 62l-3 4M35 36l3 4M65 36l-3 4" fill="none"/></g><g fill="#fff3b0" opacity=".8"><path d="M18 66h22l-1 3H19z"/><path d="M39 40h22l-1 3H40z"/></g>',
+  silver: '<g stroke="#6b7680" stroke-width="2"><ellipse cx="50" cy="74" rx="38" ry="12" fill="#b8c2cc"/><path d="M12 74V62M88 74V62" /><ellipse cx="50" cy="62" rx="38" ry="12" fill="#d5dde4"/><ellipse cx="50" cy="44" rx="30" ry="10" fill="#c3ccd4"/><path d="M20 44V32M80 44V32"/><ellipse cx="50" cy="32" rx="30" ry="10" fill="#e6ecf1"/></g><text x="50" y="37" text-anchor="middle" font-size="13" font-weight="700" fill="#6b7680" font-family="sans-serif">Ag</text>',
+  petrol: '<g fill="none" stroke="#e4572e" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><rect x="12" y="10" width="42" height="78" rx="5" fill="#e4572e" fill-opacity=".25"/><rect x="20" y="20" width="26" height="18" rx="2" fill="#fff" fill-opacity=".6"/><path d="M54 30h10l10 10v34a6 6 0 0 1-12 0V58h-8"/><path d="M74 40V24l-8-8"/><path d="M6 88h56"/></g>',
+  diesel: '<g stroke="#2f6f8f" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"><path d="M22 18h34l18 18v48a6 6 0 0 1-6 6H22a6 6 0 0 1-6-6V24a6 6 0 0 1 6-6z" fill="#2f6f8f" fill-opacity=".28"/><path d="M28 10h16v8H28z" fill="#2f6f8f" fill-opacity=".5"/><path d="M45 40c-9 13-13 20-13 26a13 13 0 0 0 26 0c0-6-4-13-13-26z" fill="#2f6f8f" fill-opacity=".55"/><path d="M56 18v12a6 6 0 0 0 6 6h12" fill="none"/></g>',
+  lpg: '<g stroke="#c0392b" stroke-width="3.5" stroke-linejoin="round"><rect x="38" y="6" width="24" height="10" rx="2" fill="#7f8c8d"/><path d="M30 16h40v6H30z" fill="#c0392b"/><path d="M24 30a12 12 0 0 1 12-10h28a12 12 0 0 1 12 10v52a6 6 0 0 1-6 6H30a6 6 0 0 1-6-6z" fill="#c0392b" fill-opacity=".35"/><path d="M24 46h52M24 70h52" fill="none"/><path d="M28 88h44v6H28z" fill="#c0392b"/></g><text x="50" y="62" text-anchor="middle" font-size="12" font-weight="700" fill="#c0392b" font-family="sans-serif">LPG</text>',
+  usd: '<g stroke="#2e8b57" stroke-width="3"><rect x="4" y="30" width="80" height="44" rx="5" fill="#2e8b57" fill-opacity=".18" transform="rotate(-10 44 52)"/><rect x="14" y="26" width="80" height="44" rx="5" fill="#2e8b57" fill-opacity=".3"/><circle cx="54" cy="48" r="13" fill="#fff" fill-opacity=".55"/></g><text x="54" y="55" text-anchor="middle" font-size="20" font-weight="800" fill="#2e8b57" font-family="sans-serif">$</text>',
+  remit: '<g fill="none" stroke="#6a4fbf" stroke-width="3.5" stroke-linecap="round"><circle cx="40" cy="48" r="30" fill="#6a4fbf" fill-opacity=".15"/><path d="M10 48h60M40 18c-12 16-12 44 0 60M40 18c12 16 12 44 0 60"/><path d="M66 18a40 40 0 0 1 22 26M88 44l2-12M88 44l-11-4"/></g><circle cx="76" cy="74" r="16" fill="#e0a800" stroke="#9c7400" stroke-width="2.5"/><text x="76" y="80" text-anchor="middle" font-size="16" font-weight="800" fill="#7a5a00" font-family="sans-serif">$</text>'};
+const todayIco = k => TODAY_ICO[k] ? `<svg class="kpi-ico" viewBox="0 0 96 96" aria-hidden="true">${TODAY_ICO[k]}</svg>` : '';
 /* Overview › Today: latest NEPSE session, gold & silver, fuel and the dollar rate, each with its own date */
 async function renderOvToday() {
   let box = $('#ovToday'); if (!box) { box = document.createElement('div'); box.id = 'ovToday'; box.className = 'card wide'; $('#kpis').before(box); }
-  const tiles = [], chg = (a, b) => isNum(a) && isNum(b) && b ? (a / b - 1) * 100 : null, tile = (k, v, d, c, href) => tiles.push({k, v, d, c, href});
-  try { const nb = (typeof tsBarsBySymbol === 'function' ? tsBarsBySymbol().get('NEPSE') : null) || [], L = nb[nb.length - 1], P = nb[nb.length - 2];
+  const tiles = [], chg = (a, b) => isNum(a) && isNum(b) && b ? (a / b - 1) * 100 : null, tile = (k, v, d, c, href, ico) => tiles.push({k, v, d, c, href, ico});
+  const nptNow = new Date(Date.now() + 5.75 * 3600e3), nptToday = nptNow.toISOString().slice(0, 10), nptMin = nptNow.getUTCHours() * 60 + nptNow.getUTCMinutes();
+  try { let nb = (typeof tsBarsBySymbol === 'function' ? tsBarsBySymbol().get('NEPSE') : null) || [];
+    if (nb.length && nb[nb.length - 1].t >= nptToday && nptMin < 15 * 60 + 5) nb = nb.slice(0, -1);   // the session still trading today: show the last close (3:00 PM) instead
+    const L = nb[nb.length - 1], P = nb[nb.length - 2];
     if (L) { const day = Market.data?.days?.[L.t], to = day ? day.reduce((s_, r) => s_ + (typeof r[6] === 'number' && !/^(NEPSE|BANKING|SENSITIVE|FLOAT|SENFLOAT|DEVBANK|FINANCE|HOTELS|HYDROPOWER|INVESTMENT|LIFEINSU|MANUFACTURE|MICROFINANCE|MUTUAL|NONLIFEINSU|OTHERS|TRADING)$/.test(r[0]) ? r[6] : 0), 0) : null;
-      tile('NEPSE index', fmt(L.c, 2), `${L.t}${to ? ' · turnover Rs ' + fmtBig(to) : ''}`, chg(L.c, isNum(L.pc) && L.pc > 0 ? L.pc : P?.c), 'stk-market'); } } catch (e) {}
+      tile('NEPSE index (close)', fmt(L.c, 2), `${L.t} 3:00 PM${to ? ' · turnover Rs ' + fmtBig(to) : ''}`, chg(L.c, isNum(L.pc) && L.pc > 0 ? L.pc : P?.c), 'stk-market', 'nepse'); } } catch (e) {}
   const [gs, fu, fx, fd] = await Promise.all(['gold_silver', 'fuel_prices', 'nrb-forex', 'fedan_rates'].map(f => srcJson(`data/sources/datasets/${f}.json`).catch(() => null)));
   const latestOf = (dsj, rx) => { if (!dsj?.rows) return null; const lastD = {}; dsj.rows.forEach(r => { if (rx.test(r.item) && (!lastD[r.item] || r.date > lastD[r.item])) lastD[r.item] = r.date; }); const it = Object.keys(lastD).sort((a, b) => lastD[b].localeCompare(lastD[a]) || a.length - b.length)[0]; if (!it) return null;
     const rs = dsj.rows.filter(r => r.item === it).sort((a, b) => a.date < b.date ? -1 : 1), L = rs[rs.length - 1], P = [...rs].reverse().find(r => r.value !== L.value); return {L, P, it}; };
-  [['Fine gold (per tola)', /fine\s*gold.*tola|gold.*tola/i], ['Silver (per tola)', /silver.*tola/i]].forEach(([k, rx]) => { const x = latestOf(gs, rx); if (x) tile(k, 'Rs ' + fmt(x.L.value, 0), x.L.date, x.P ? chg(x.L.value, x.P.value) : null, 'gx-px'); });
-  [['Petrol (per litre)', /petrol.*(kathmandu|ktm)|^petrol/i], ['Diesel (per litre)', /diesel.*(kathmandu|ktm)|^diesel/i], ['LP gas (per cylinder)', /lp\s*gas.*(kathmandu|ktm)|^lp\s*gas/i]].forEach(([k, rx]) => { const x = latestOf(fu, rx); if (x) tile(k, 'Rs ' + fmt(x.L.value, 2), x.L.date, x.P ? chg(x.L.value, x.P.value) : null, 'gx-px'); });
-  if (fx?.rows?.length) { const rs = fx.rows.filter(r => isNum(r.usd_sell)), L = rs[rs.length - 1], P = rs[rs.length - 2]; if (L) tile('US dollar (NRB selling)', 'Rs ' + fmt(L.usd_sell, 2), L.date, P ? chg(L.usd_sell, P.usd_sell) : null, 'ext'); }
-  { const x = latestOf(fd, /^USD buying \(2 PM\)/i) || latestOf(fd, /^USD/i); if (x) tile('USD remittance (FEDAN)', 'Rs ' + fmt(x.L.value, 2), x.L.date, x.P ? chg(x.L.value, x.P.value) : null, 'gx-px'); }
+  [['Fine gold (per tola)', /fine\s*gold.*tola|gold.*tola/i, 'gold'], ['Silver (per tola)', /silver.*tola/i, 'silver']].forEach(([k, rx, ic]) => { const x = latestOf(gs, rx); if (x) tile(k, 'Rs ' + fmt(x.L.value, 0), x.L.date, x.P ? chg(x.L.value, x.P.value) : null, 'gx-px', ic); });
+  [['Petrol (per litre)', /petrol.*(kathmandu|ktm)|^petrol/i, 80, 400, 'petrol'], ['Diesel (per litre)', /diesel.*(kathmandu|ktm)|^diesel/i, 80, 400, 'diesel'], ['LP gas (per cylinder)', /lp\s*gas.*(kathmandu|ktm)|^lp\s*gas/i, 800, 4000, 'lpg']]
+    .map(([k, rx, lo, hi, ic]) => [k, latestOf(fu, rx), lo, hi, ic]).filter(([, x, lo, hi], i, a) => x && x.L.value >= lo && x.L.value <= hi && a.filter(y => y[1] && y[1].L.value === x.L.value).length < 2)   // skip values that cannot be right (wrong field read)
+    .forEach(([k, x, , , ic]) => tile(k, 'Rs ' + fmt(x.L.value, 2), x.L.date, x.P ? chg(x.L.value, x.P.value) : null, 'gx-px', ic));
+  if (fx?.rows?.length) { const rs = fx.rows.filter(r => isNum(r.usd_sell)), L = rs[rs.length - 1], P = rs[rs.length - 2]; if (L) tile('US$ (NRB selling)', 'Rs ' + fmt(L.usd_sell, 2), L.date, P ? chg(L.usd_sell, P.usd_sell) : null, 'ext', 'usd'); }
+  { const x = latestOf(fd, /^USD buying \(2 PM\)/i) || latestOf(fd, /^USD/i); if (x) tile('US$ remittance (FEDAN)', 'Rs ' + fmt(x.L.value, 2), x.L.date, x.P ? chg(x.L.value, x.P.value) : null, 'gx-px', 'remit'); }
   if (!tiles.length) { box.hidden = true; return; } box.hidden = false;
-  box.innerHTML = `<div class="chead"><div><h2>Today</h2><p class="sub">Latest NEPSE session, gold & silver, fuel prices and dollar rates — each with the date it applies to.</p></div></div>
-    <div class="kpis kpis-row" style="margin:0">${tiles.map(t => `<a class="kpi" href="#${t.href}" onclick="show('${t.href}');return false" style="text-decoration:none;color:inherit"><span class="k">${esc(t.k)}</span><span class="v">${esc(t.v)}</span><span class="d">${isNum(t.c) ? `<span class="chip ${t.c > 0 ? 'up' : t.c < 0 ? 'dn' : 'nt'}">${t.c > 0 ? '▲' : t.c < 0 ? '▼' : '■'} ${Math.abs(t.c).toFixed(2)}%</span> ` : ''}${esc(t.d || '')}</span></a>`).join('')}</div>
+  box.innerHTML = `<div class="chead"><div><h2>Today</h2><p class="sub">Updated every day at 12:00 noon Nepal time. NEPSE shows the last closing session (3:00 PM); the other tiles show the price on the date under each.</p></div></div>
+    <div class="today-grid" style="--n:${tiles.length}">${tiles.map(t => `<a class="kpi today-tile" href="#${t.href}" onclick="show('${t.href}');return false">${todayIco(t.ico)}<span class="k">${esc(t.k)}</span><span class="v">${esc(t.v)}</span><span class="d">${isNum(t.c) ? `<span class="chip ${t.c > 0 ? 'up' : t.c < 0 ? 'dn' : 'nt'}">${t.c > 0 ? '▲' : t.c < 0 ? '▼' : '■'} ${Math.abs(t.c).toFixed(2)}%</span> ` : ''}${esc(t.d || '')}</span></a>`).join('')}</div>
     <p class="src">Sources: NEPSE · FENEGOSIDA · Nepal Oil Corporation · Nepal Rastra Bank · FEDAN. Change is against the previous session / previous price.</p>`;
 }
 function renderOv() {
@@ -1320,6 +1343,7 @@ new MutationObserver(redraw).observe(document.documentElement, {attributes: true
   buildNav(); applyBrand();
   try { await newsBoot(); } catch (e) { console.error(e); }
   try { await labInit(); } catch (e) { console.warn(e); }
+  try { await fundLoadExt(); } catch (e) { console.warn(e); }
   if (IS_ADMIN) autoSyncFolders().then(() => { if (Object.keys(Store.db.imports || {}).length) { afterDataChange(); if (!NO_REDRAW.includes(cur)) show(cur); } });
   const sm = ds('smi'); if (sm) $('#latestFy').innerHTML = `Latest annual data <b>FY ${esc(last(sm.rows)?.fy || '')}</b>`;
   let start = decodeURIComponent(location.hash.slice(1));
