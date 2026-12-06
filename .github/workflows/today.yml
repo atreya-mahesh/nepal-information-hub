@@ -23,8 +23,8 @@ jobs:
           cache: pip
           cache-dependency-path: scrapers/requirements.txt
       - run: pip install -r scrapers/requirements.txt
-      - name: Gold, silver, fuel, FEDAN, NRB rates
-        run: python scrapers/sources_update.py --only gold-silver,fuel-prices,fedan,nrb-forex --max-minutes 25
+      - name: Gold, silver, fuel, FEDAN, NRB rates, SEBON
+        run: python scrapers/sources_update.py --only gold-silver,fuel-prices,fedan,nrb-forex,sebon --max-minutes 25
       - name: Commit
         run: |
           git config user.name "nih-data-bot"

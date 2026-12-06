@@ -3,15 +3,16 @@
 'use strict';
 
 const StkHub = {sub: 'market'};
-const STK_SUBS = [['market', 'Market overview'], ['ta', 'Technical'], ['fa', 'Fundamental'], ['val', 'Valuation'], ['rep', 'Annual reports'], ['broker', 'Broker analysis'], ['notice', 'Notices']];
+const STK_SUBS = [['market', 'Market overview'], ['ta', 'Technical'], ['fa', 'Fundamental'], ['broker', 'Broker analysis'], ['notice', 'Notices']];   // Valuation and Annual reports are tabs of Fundamental (company.js)
 function renderStockHub(fromNav) {
   if (!fromNav) { try { StkHub.sub = localStorage.getItem('nmm-stock-sub') || StkHub.sub; } catch (e) {} }
   if (StkHub.sub === 'daily') StkHub.sub = 'market'; if (StkHub.sub === 'rrg') { StkHub.sub = 'ta'; TSC.view = 'rrg'; }
+  if (StkHub.sub === 'val' || StkHub.sub === 'rep') { FH.tab = StkHub.sub; StkHub.sub = 'fa'; try { localStorage.setItem('nih-fh-tab', FH.tab); } catch (e) {} }
   if (!STK_SUBS.some(x => x[0] === StkHub.sub)) StkHub.sub = 'market';
   try { localStorage.setItem('nmm-stock-sub', StkHub.sub); } catch (err) {}
   const p = $('#p-stock');
   p.innerHTML = `<div id="stockBody" style="display:grid;gap:18px"></div>`;
-  ({market: renderMarketHub, ta: renderTA, fa: renderFA, val: renderValuation, rep: renderReports, broker: renderBroker, notice: renderNoticesUser})[StkHub.sub]();
+  ({market: renderMarketHub, ta: renderTA, fa: renderFundHub, broker: renderBroker, notice: renderNoticesUser})[StkHub.sub]();
 }
 const symbols = () => { const d = ds('stock_ohlc'); if (!d) return []; const c = {}; d.rows.forEach(r => c[r.symbol] = (c[r.symbol] || 0) + 1); return Object.keys(c).sort((a, b) => a === 'NEPSE' ? -1 : b === 'NEPSE' ? 1 : a.localeCompare(b)); };
 const INDEX_SYMS = /^(NEPSE|BANKING|SENSITIVE|FLOAT|SENFLOAT|DEVBANK|FINANCE|HOTELS|HYDROPOWER|INVESTMENT|LIFEINSU|MANUFACTURE|MICROFINANCE|MUTUAL|NONLIFEINSU|OTHERS|TRADING|HYDRO)$/;

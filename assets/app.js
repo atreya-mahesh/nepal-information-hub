@@ -1183,6 +1183,7 @@ function renderStock(host) {
       <div class="tbl scroll" style="max-height:380px"><table id="tIss"></table></div>
     </div>
   </div>`;
+  if (!IS_ADMIN) ['#qnGo', '#qsGo'].forEach(id => { const b = p.querySelector(id); if (!b) return; b.closest('.actions').hidden = true; const f = b.closest('.card')?.querySelector('form'); if (f) f.hidden = true; });   // the public dashboard only shows data
   const tn = isNum(l?.turnover) ? l.turnover : null;
   kpis('#kpisStk', [
     l ? {k: `NEPSE, ${l.date}`, v: fmt(l.nepse, 2), chip: l0 ? arrow(l.nepse, l0.nepse) + ' ' + fmt(l.nepse - l0.nepse, 2) + ' (' + fmt(pct(l.nepse, l0.nepse), 2) + '%)' : 'first entry', dir: dirc(l.nepse, l0?.nepse)}
@@ -1296,9 +1297,9 @@ const R = {ov: renderOv, real: renderReal, px: renderPx, ext: renderExt, fis: re
   about: () => renderAbout(), aabout: () => renderAboutAdmin(), datalib: () => renderDataLib(), asrc: () => renderSourcesAdmin(), acomp: () => renderCompAdmin(), amarket: () => renderMarketAdmin(), ahome: () => renderAdminHome(), amenu: () => renderMenuEditor(), anotice: () => renderNoticeAdmin(), apubs: () => renderPubsAdmin(), afloor: () => renderFloorAdmin(), alib: () => renderLibrary(), aset: () => renderAdminSettings(), anrb: () => renderNrbIngest(),
   sdata: () => { $('#p-sdata').innerHTML = '<div id="stockBody" style="display:grid;gap:18px"></div>'; renderStockData(); },
   qseries: () => { $('#p-qseries').innerHTML = '<div id="qsSrc"></div>'; qsRenderSources($('#qsSrc')); }};
-Object.assign(R, {ws: () => renderWorkspace(), sbuild: () => renderSurveyBuilder(), svy: () => renderParticipate(), enum: () => renderEnumApply(), alab: () => renderLabAdmin()});
+Object.assign(R, {ws: () => renderWorkspace(), sbuild: () => renderSurveyBuilder(), svy: () => renderParticipate(), enum: () => renderEnumApply(), alab: () => renderLabAdmin(), afin: () => renderSheetsAdmin(), afund: () => renderFundReview(), adocs: () => renderDocsAdmin()});
 LAB_TOOLS.forEach(k => { const f = R[k]; R[k] = () => labGate(k, f); });
-STK_SUBS.concat([['daily'], ['rrg']]).forEach(([k]) => { R['stk-' + k] = () => { StkHub.sub = k; renderStockHub(true); }; });
+STK_SUBS.concat([['daily'], ['rrg'], ['val'], ['rep']]).forEach(([k]) => { R['stk-' + k] = () => { StkHub.sub = k; renderStockHub(true); }; });
 R.ind = () => renderIndExplorer();
 ['gx-px', 'gx-data', 'gx-ins', 'gx-health'].forEach(k => { R[k] = () => renderSrcPage(k); });
 const LAB = ['ind', 'analysis', 'study', 'quant', 'opt', 'sem', 'cmp', 'news', 'fg', 'data', 'entry', 'imp'];
@@ -1329,7 +1330,7 @@ function applyTheme() {
 applyTheme();
 $('#thMode').onchange = e => { try { localStorage.setItem('nmm-theme', e.target.value); } catch (er) {} applyTheme(); };
 $('#thAccent').onchange = e => { try { localStorage.setItem('nmm-accent', e.target.value); } catch (er) {} applyTheme(); };
-const NO_REDRAW = ['ws', 'svy', 'enum', 'sbuild', 'alab', 'asrc', 'acomp', 'aabout', 'amarket', 'data', 'entry', 'news', 'sem', 'analysis', 'imp', 'amenu', 'anotice', 'apubs', 'afloor', 'alib', 'aset', 'anrb', 'sdata', 'qseries', 'ahome'];
+const NO_REDRAW = ['afin', 'afund', 'adocs', 'ws', 'svy', 'enum', 'sbuild', 'alab', 'asrc', 'acomp', 'aabout', 'amarket', 'data', 'entry', 'news', 'sem', 'analysis', 'imp', 'amenu', 'anotice', 'apubs', 'afloor', 'alib', 'aset', 'anrb', 'sdata', 'qseries', 'ahome'];
 const redraw = () => { if (!Store.db) return; if (!NO_REDRAW.includes(cur)) { if (cur.startsWith('page:')) renderCustomPage(cur.slice(5)); else R[cur](); } else if (cur === 'analysis' && typeof anRedraw === 'function') anRedraw(); };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
 new MutationObserver(redraw).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'data-accent']});
