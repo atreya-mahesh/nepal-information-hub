@@ -5,7 +5,7 @@
 'use strict';
 
 const LABS = {tok: '', user: null, admin: false, ready: false, down: '', authTab: 'login'};
-const LAB_TOOLS = ['analysis', 'study', 'quant', 'opt', 'sem', 'sbuild', 'dval'];
+const LAB_TOOLS = ['analysis', 'study', 'quant', 'opt', 'sem', 'sbuild', 'dval', 'esent', 'rebal', 'forensic'];
 const LAB_ICONS = {
   analysis: '<path d="M4 19V5M4 19h16M8 15l3-4 3 2 4-6"/>',
   study: '<path d="M6 3h9l3 3v15H6zM9 9h6M9 13h6M9 17h4"/>',
@@ -13,14 +13,17 @@ const LAB_ICONS = {
   opt: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/>',
   sem: '<rect x="3" y="4" width="6" height="5" rx="1"/><rect x="15" y="4" width="6" height="5" rx="1"/><rect x="9" y="15" width="6" height="5" rx="1"/><path d="M6 9v3h12V9M12 12v3"/>',
   sbuild: '<path d="M5 3h14v18H5zM8 8h1M11 8h5M8 12h1M11 12h5M8 16h1M11 16h5"/>',
+  esent: '<path d="M4 5h16v10H9l-5 4z"/><path d="M8 9h2M12 9h4M8 12h6"/>',
+  rebal: '<path d="M12 3v18M5 7h14"/><path d="M5 7l-3 7a4 4 0 0 0 6 0zM19 7l-3 7a4 4 0 0 0 6 0z"/>',
+  forensic: '<circle cx="10" cy="10" r="6"/><path d="M14.5 14.5 20 20M8 10h4M10 8v4"/>',
   dval: '<path d="M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6"/><path d="M12 9.5v2M10.8 10.5h2.4"/>',
   svy: '<path d="M4 5h16v11H8l-4 4zM8 9h8M8 12h5"/>',
   enum: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6M17 4l2 2 3-3"/>'};
 const labIcon = (k, s = 28) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LAB_ICONS[k] || ''}</svg>`;
-const LAB_DESC = {dval: 'Detailed valuation by industry: NRB-rule bank projections, hydropower project finance with rivers and map, insurance embedded value, trading and manufacturing DCF.', analysis: 'Upload a dataset and run descriptive statistics, tests, regressions and charts.', study: 'Step-by-step research workflow: data, diagnostics, models and a write-up.',
+const LAB_DESC = {esent: 'Earnings call sentiment: Claude scores transcripts, hedge words are counted, the 5-day NEPSE reaction is measured and a regression tests the link.', rebal: 'Portfolio rebalancing assistant: say what you want in plain words; trades with risk, sector and factor exposure before and after, every proposal re-checked.', forensic: 'Forensic accounting screen: Beneish M-Score, Altman Z\'\' and accruals, Claude reads the MD&A for gaps with the numbers, and a 12-month backtest.', dval: 'Detailed valuation by industry: NRB-rule bank projections, hydropower project finance with rivers and map, insurance embedded value, trading and manufacturing DCF.', analysis: 'Upload a dataset and run descriptive statistics, tests, regressions and charts.', study: 'Step-by-step research workflow: data, diagnostics, models and a write-up.',
   quant: 'Returns, risk, portfolio and time-series models on NEPSE and your own data.', opt: 'Linear / integer optimisation and allocation problems.', sem: 'Factor analysis and structural equation models for survey data.',
   sbuild: 'Build surveys like Google Forms, collect answers on mobile (with location if you want) and export to Excel.'};
-const labLabel = k => ({...BUILTIN, sbuild: 'Survey builder', dval: 'Detailed valuation models'})[k] || k;
+const labLabel = k => ({...BUILTIN, sbuild: 'Survey builder', dval: 'Detailed valuation models', esent: 'Earnings call sentiment', rebal: 'Portfolio rebalancing assistant', forensic: 'Forensic accounting screen'})[k] || k;
 
 function labStoreGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
 function labStoreSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} }
