@@ -56,12 +56,13 @@ async function approveSyms(key, m, hash, list) {
     const c = J(got[k]); if (!c) return; const rows = [], quarters = [];
     Object.entries(c.periods).forEach(([lab, items]) => { const mm = /^(\d{4}\/\d{2})(?: Q([1-4]))?$/.exec(lab); if (!mm) return; (mm[2] ? quarters : rows).push({...items, fy: mm[1], ...(mm[2] ? {q: +mm[2]} : {})}); });
     const info = Object.fromEntries(Object.entries((m.info || {})[sym] || {}).filter(([kk]) => !['Symbol', 'Company', 'Sector'].includes(kk)).map(([kk, v]) => [INFO_KEYS[kk] || kk, v]));
-    cmds.push(['SET', `stmt:${sym}`, JSON.stringify({symbol: sym, source: 'Google Sheets', updated: when, rows: rows.sort((x, y) => x.fy < y.fy ? -1 : 1),
-      quarters: quarters.sort((x, y) => (x.fy + x.q) < (y.fy + y.q) ? -1 : 1), info, projects: (m.projects || []).filter(p => p.Symbol === sym)})]);
+    const full = {symbol: sym, source: 'Google Sheets', updated: when, rows: rows.sort((x, y) => x.fy < y.fy ? -1 : 1),
+      quarters: quarters.sort((x, y) => (x.fy + x.q) < (y.fy + y.q) ? -1 : 1), info, projects: (m.projects || []).filter(p => p.Symbol === sym)};
+    cmds.push(['SET', `stmt:${sym}`, JSON.stringify(full)], ['HSET', 'stmt:sum', sym, JSON.stringify({updated: when, rows: full.rows.slice(-6), quarters: full.quarters.slice(-4), info})]);
     m.approved[sym] = hash[sym];
   });
   cmds.push(['SET', `sh:meta:${key}`, JSON.stringify(m)]); await kv(...cmds);
-  return cmds.length - 1;
+  return syms.filter(x => m.approved[x] === hash[x]).length;
 }
 
 async function handle(a, b, h) {
@@ -127,10 +128,22 @@ async function handle(a, b, h) {
     case 'unapprove': {
       need(isAdmin); const key = sectorKey(b.key), sym = SYM(b.symbol); if (!key || !sym) throw new Error('Unknown sector or symbol.');
       const m = J((await kv(['GET', `sh:meta:${key}`]))[0]); if (m && m.approved) delete m.approved[sym];
-      await kv(['DEL', `stmt:${sym}`], ...(m ? [['SET', `sh:meta:${key}`, JSON.stringify(m)]] : [])); return {};
+      await kv(['DEL', `stmt:${sym}`], ['HDEL', 'stmt:sum', sym], ...(m ? [['SET', `sh:meta:${key}`, JSON.stringify(m)]] : [])); return {};
     }
     /* ---------- for the website (approved statements only) ---------- */
     case 'stmt': { const sym = SYM(b.sym); if (!sym) throw new Error('Symbol?'); return {statement: J((await kv(['GET', `stmt:${sym}`]))[0])}; }
+    /* the last 6 years and 4 quarters of every approved company, so peers, screeners and sector pages have them all */
+    case 'stmt_all': {
+      let flat = (await kv(['HGETALL', 'stmt:sum']))[0] || []; const out = {};
+      if (!flat.length) {      // companies approved before this summary existed: build it once from their statements
+        const keys = (((await kv(['KEYS', 'stmt:*']))[0]) || []).filter(k => k !== 'stmt:sum').slice(0, 600);
+        for (let i = 0; i < keys.length; i += 100) { const part = keys.slice(i, i + 100), got = (await kv(['MGET', ...part]))[0] || [], hs = [];
+          part.forEach((k, j) => { const f = J(got[j]); if (f) hs.push(k.slice(5), JSON.stringify({updated: f.updated, rows: (f.rows || []).slice(-6), quarters: (f.quarters || []).slice(-4), info: f.info || {}})); });
+          if (hs.length) { await kv(['HSET', 'stmt:sum', ...hs]); flat = flat.concat(hs); } }
+      }
+      for (let j = 0; j < flat.length; j += 2) { const v = J(flat[j + 1]); if (v) out[flat[j]] = v; }
+      return {companies: out};
+    }
     default: throw new Error('Unknown action');
   }
 }

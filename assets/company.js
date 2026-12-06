@@ -98,12 +98,18 @@ function fhLatestFund() { const fd = ds('stock_fundamentals'); if (!fd) return [
 const fhFin = sym => {   // annual statements: reviewed file rows (Google Sheets / PDFs) plus any in the database
   const db_ = (ds('company_financials')?.rows || []).filter(r => r.symbol === sym && (IS_ADMIN || r.approved !== false)), have = new Set(db_.map(r => r.fy));
   const fx = ((FH.stx[sym] || {}).rows || []).filter(r => !have.has(r.fy)).map(r => ({...r, symbol: sym}));
-  return [...db_, ...fx].sort((a, b) => a.fy < b.fy ? -1 : 1); };
+  /* NEPSE's annual report fills share capital, profit, EPS and book value where the statement has none (copies: saved rows stay as they are) */
+  const co = FH.co[sym], ann = new Map(((co && co.reports) || []).filter(r => r.type === 'annual' || r.q === 4).map(r => [r.fy, r]));
+  const fill = r => { const a = ann.get(r.fy); if (!a) return r; const o = {...r};
+    [['share_capital', 'paidup'], ['net_profit', 'profit'], ['eps', 'eps'], ['bvps', 'nwps']].forEach(([k, f]) => { if (!isNum(o[k]) && isNum(a[f])) { o[k] = a[f]; (o._filled = (o._filled || []).slice()).push(k); } }); return o; };
+  const rows = [...db_, ...fx].map(fill), seen = new Set(rows.map(r => r.fy));
+  ann.forEach((a, fy) => { if (!seen.has(fy) && [a.paidup, a.profit, a.eps, a.nwps].some(isNum)) rows.push({fy, symbol: sym, share_capital: a.paidup, net_profit: a.profit, eps: a.eps, bvps: a.nwps, _nepse: true, _filled: ['share_capital', 'net_profit', 'eps', 'bvps']}); });
+  return rows.sort((a, b) => a.fy < b.fy ? -1 : 1); };
 
 async function renderCompany(opt = {}) {
   const host = opt.host || $('#stockBody'), sym = opt.sym || FH.sym; if (!host) return;
   host.innerHTML = '<div class="card wide"><div class="empty">Loading…</div></div>';
-  const [co] = await Promise.all([fhCompany(sym, opt.staged), fhStatements(sym), fhDocs()]);
+  const [co] = await Promise.all([fhCompany(sym, opt.staged), fhStatements(sym), fhDocs(), typeof stmtLoadAll === 'function' ? stmtLoadAll().catch(() => null) : null]);
   const all = fhLatestFund(), fr = all.find(r => r.symbol === sym) || {};
   if (!co && !fr.symbol) { host.innerHTML = `<div class="card wide"><div class="empty">No reviewed data for <b>${esc(sym)}</b> yet.</div></div>`; return; }
   host.innerHTML = '<div id="fhCo" style="display:grid;gap:18px"></div>';
@@ -114,12 +120,19 @@ async function renderCompany(opt = {}) {
 function fhDrawCompany(co, fr, all, opt = {}) {
   const host = $('#fhCo'), t = T(), sym = co.symbol || fr.symbol;
   if (FH.autoDet && !opt.staged) { FH.det = sym; FH.autoDet = false; setTimeout(() => $('#fhDet')?.scrollIntoView({behavior: 'smooth', block: 'start'}), 400); }
-  const sector = co.sector || fr.sector || '', kind = FH_KIND(sector), peers = all.filter(r => r.sector === sector);
-  const px = co.price || {}, ltp = px.ltp ?? fr.ltp, prev = px.prev, ch = isNum(ltp) && isNum(prev) && prev ? (ltp / prev - 1) * 100 : null;
+  const sector = co.sector || fr.sector || '', kind = FH_KIND(sector);
+  /* price: the newest of the daily price data (what the Stock market pages show), the company file and the fundamentals snapshot */
+  const mp = typeof mktPx === 'function' ? mktPx(sym) : null, px0 = co.price || {}, useM = mp && mp.c > 0 && String(mp.date) >= String(px0.date || fr.asof || '');
+  const px = useM ? {ltp: mp.c, prev: isNum(mp.pc) && mp.pc > 0 ? mp.pc : px0.prev, date: mp.date, hi52: mp.hi52 ?? px0.hi52, lo52: mp.lo52 ?? px0.lo52} : px0;
+  const ltp = px.ltp ?? fr.ltp, prev = px.prev, ch = useM && isNum(mp.pct) ? mp.pct : isNum(ltp) && isNum(prev) && prev ? (ltp / prev - 1) * 100 : null;
+  if (isNum(co.shares) && co.shares > 0 && isNum(ltp)) co = {...co, mcap: co.shares * ltp};
   const reps = co.reports || [], divs = co.dividends || [], last = reps[0] || {}, face = co.face || 100;
   const eps = last.eps ?? fr.eps, bv = last.nwps ?? fr.bvps;
   const pe = isNum(ltp) && eps > 0 ? ltp / eps : fr.pe, pb = isNum(ltp) && bv > 0 ? ltp / bv : fr.pb, roe = isNum(eps) && bv > 0 ? eps / bv : fr.roe;
   const dps = divs.length ? divs[0].cash / 100 * face : fr.dps, dy = isNum(dps) && ltp ? dps / ltp : fr.dy;
+  /* this company's row in the peer table shows exactly the figures above */
+  all = all.map(r => r.symbol === sym ? {...r, ltp, eps, bvps: bv, pe, pb, roe, dps, dy, mcap: co.mcap ?? r.mcap, eps_growth: r.eps_growth} : r);
+  const peers = all.filter(r => r.sector === sector);
   const okPE = v => v > 0 && v < 300, secPE = fhMed(peers.map(r => r.pe).filter(okPE)), secPB = fhMed(peers.map(r => r.pb).filter(v => v > 0 && v < 30)), secROE = fhMed(peers.map(r => r.roe));
   const sameQ = reps.slice(1).find(r => r.q === last.q && r.type === last.type), g = isNum(eps) && sameQ?.eps > 0 ? eps / sameQ.eps - 1 : fr.eps_growth;
   const graham = eps > 0 && bv > 0 ? Math.sqrt(22.5 * eps * bv) : null, fin = fhFin(sym), lf = fin[fin.length - 1];
@@ -155,7 +168,7 @@ function fhDrawCompany(co, fr, all, opt = {}) {
   <div class="card wide" id="fhVal"></div>
   <div class="grid2">${divs.length ? `<div class="card"><h2>Dividend history</h2><p class="sub">Cash and bonus, % of face value, by fiscal year</p><div class="cv"><canvas id="fhDiv"></canvas></div></div>` : '<div class="card"><h2>Dividend history</h2><div class="empty">No dividend declarations on NEPSE.</div></div>'}
     <div class="card"><h2>Shareholding</h2>${isNum(co.promoter_pct) ? `<p class="sub">${fmtBig(co.promoter_sh)} promoter and ${fmtBig(co.public_sh)} public shares</p><div class="cv short"><canvas id="fhSh"></canvas></div>` : '<div class="empty">Not published.</div>'}</div></div>
-  <div class="card wide"><div class="chead"><div><h2>Peers · ${esc(sector || '–')}</h2><p class="sub">${peers.length} companies, latest report of each. Click a row to open it.</p></div></div><div class="tw" id="fhPeers" style="max-height:480px;overflow:auto"></div></div>
+  <div class="card wide"><div class="chead"><div><h2>Peers · ${esc(sector || '–')}</h2><p class="sub">${peers.length} companies: today's price, latest NEPSE report and latest approved annual statement of each. Click a row to open it.</p></div></div><div class="tw" id="fhPeers" style="max-height:480px;overflow:auto"></div></div>
   <div class="card wide" id="fhInfo" hidden></div>
   <div class="card wide" id="fhFin"></div>
   <div class="card wide"><h2>Documents</h2>${docs.length || act ? `<div class="tw"><table class="tbl"><thead><tr><th>Document</th><th>Type</th><th>Fiscal year</th><th></th></tr></thead><tbody>${docs.map(d => `<tr><td>${esc(d.title || 'Document')}</td><td>${esc((d.type || '').replace(/^\w/, c => c.toUpperCase()))}</td><td>${esc(d.fy || '')}</td><td><a href="${esc(d.url)}" target="_blank" rel="noopener">Open ↗</a></td></tr>`).join('')}</tbody></table></div>${act ? `<p class="sub">Actuarial figures${act.fy ? ' (' + esc(act.fy) + ')' : ''}: embedded value ${fhRs(act.ev)}, value of in-force ${fhRs(act.vif)}, new-business value ${fhRs(act.nbv)}.</p>` : ''}` : '<div class="empty">No extra documents (actuarial reports, company publications) added for this company.</div>'}</div>`;
@@ -199,8 +212,14 @@ function fhReports(co, fin, kind) {
 
 function fhPeers(peers, sym) {
   const host = $('#fhPeers'); if (!host) return; let sk = FH.peerSort || 'mcap', dir = -1;
-  const cols = [['symbol', 'Symbol'], ['ltp', 'LTP'], ['mcap', 'Market cap'], ['pe', 'P/E'], ['pb', 'P/B'], ['roe', 'ROE'], ['dy', 'Div. yield'], ['eps_growth', 'EPS growth'], ['promoter_pct', 'Promoter %']];
-  const fc = (k, v) => k === 'symbol' ? `<b>${esc(v)}</b>` : k === 'mcap' ? fhRs(v) : ['roe', 'dy', 'eps_growth'].includes(k) ? fhPct(v) : k === 'promoter_pct' ? fhN(v, 1) : fhN(v, k === 'pe' ? 1 : 2);
+  /* each peer's latest approved annual statement (Google Sheets, annual reports), NEPSE paid-up capital where it has none */
+  const lastFin = new Map(); (ds('company_financials')?.rows || []).forEach(r => { if (r.approved === false) return; const o = lastFin.get(r.symbol); if (!o || r.fy > o.fy) lastFin.set(r.symbol, r); });
+  /* balance-sheet items are stocks: a quarter newer than the last annual statement gives the latest figure */
+  const lastQ = sym_ => { const q = ((typeof STMT !== 'undefined' && STMT.all[sym_]) || FH.stx[sym_] || {}).quarters || []; return q.slice().sort((a, b) => (a.fy + a.q) < (b.fy + b.q) ? -1 : 1).pop(); };
+  peers = peers.map(r => { const f = lastFin.get(r.symbol) || {}, q = lastQ(r.symbol), bs = q && (!f.fy || q.fy >= f.fy) ? q : f, pick = k => isNum(bs[k]) ? bs[k] : f[k];
+    return {...r, total_assets: pick('total_assets'), total_equity: pick('total_equity'), share_capital: pick('share_capital') ?? r.paidup, net_profit: f.net_profit ?? r.profit, fin_fy: f.fy}; });
+  const cols = [['symbol', 'Symbol'], ['ltp', 'LTP'], ['mcap', 'Market cap'], ['pe', 'P/E'], ['pb', 'P/B'], ['roe', 'ROE'], ['dy', 'Div. yield'], ['eps_growth', 'EPS growth'], ['total_assets', 'Total assets'], ['total_equity', 'Equity'], ['share_capital', 'Share capital'], ['net_profit', 'Net profit'], ['promoter_pct', 'Promoter %']];
+  const fc = (k, v) => k === 'symbol' ? `<b>${esc(v)}</b>` : ['mcap', 'total_assets', 'total_equity', 'share_capital', 'net_profit'].includes(k) ? fhRs(v) : ['roe', 'dy', 'eps_growth'].includes(k) ? fhPct(v) : k === 'promoter_pct' ? fhN(v, 1) : fhN(v, k === 'pe' ? 1 : 2);
   const draw = () => { const rs = peers.slice().sort((a, b) => sk === 'symbol' ? dir * String(a[sk]).localeCompare(String(b[sk])) : dir * ((isNum(a[sk]) ? a[sk] : -1e18) - (isNum(b[sk]) ? b[sk] : -1e18)));
     host.innerHTML = `<table class="tbl"><thead><tr>${cols.map(([k, l]) => `<th class="sortable ${k === 'symbol' ? 'txt' : 'num'}" data-k="${k}">${l}${sk === k ? (dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead><tbody>
       ${rs.map(r => `<tr data-sym="${esc(r.symbol)}" style="cursor:pointer${r.symbol === sym ? ';background:var(--accent-soft)' : ''}">${cols.map(([k]) => `<td class="${k === 'symbol' ? '' : 'num'}">${fc(k, r[k])}</td>`).join('')}</tr>`).join('')}

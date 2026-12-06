@@ -226,7 +226,8 @@ def main():
                'roe': round(eps / nwps, 4) if eps is not None and nwps and nwps > 0 else None, 'dps': dps, 'dy': round(dps / price, 4) if dps and price else None,
                'payout': round(dps / ann_eps, 4) if dps is not None and ann_eps and ann_eps > 0 else None,
                'eps_growth': round(eps / same_q['eps'] - 1, 4) if same_q and eps is not None and same_q.get('eps') and same_q['eps'] > 0 else None,
-               'mcap': co['mcap'], 'shares': shares, 'promoter_pct': co['promoter_pct'], 'fy': last.get('fy'), 'quarter': last.get('q'), 'report': last.get('type')}
+               'mcap': co['mcap'], 'shares': shares, 'promoter_pct': co['promoter_pct'], 'fy': last.get('fy'), 'quarter': last.get('q'), 'report': last.get('type'),
+               'paidup': co.get('paidup') or last.get('paidup'), 'profit': last.get('profit')}
         row['graham'] = round((22.5 * eps * nwps) ** 0.5, 2) if eps and nwps and eps > 0 and nwps > 0 else None
         row['graham_disc'] = round(price / row['graham'] - 1, 4) if row['graham'] and price else None
         rows.append(row)

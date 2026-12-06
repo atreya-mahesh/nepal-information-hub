@@ -82,6 +82,7 @@ function marketInject() {
   const have = new Set(); const add = [];
   for (const [date, rows] of Object.entries(days)) for (const r of rows) { have.add(date + '|' + r[0]); add.push({date, symbol: r[0], open: r[MF.o], high: r[MF.h], low: r[MF.l], close: r[MF.c], pct: r[MF.pct], volume: r[MF.v], turnover: r[MF.t], vwap: r[MF.vw], prev_close: r[MF.pc], trans: r[MF.tr], _m: 1}); }
   d.rows = d.rows.filter(r => !have.has(r.date + '|' + r.symbol)).concat(add); sortRows(d);
+  if (typeof syncFundamentals === 'function') syncFundamentals();   // new prices: fundamentals follow
 }
 async function marketSave(days, {replace = true} = {}) {
   if (Store.mode === 'server') { const j = await apiJson('api/market/days', {fields: MKT_FIELDS, days, replace}); if (!j.ok) throw new Error(j.error || 'Upload failed'); Market.version = 0; await marketLoad(); marketInject(); return j; }
@@ -97,6 +98,16 @@ async function marketDelete(dates) {
   if (Store.mode === 'github') { marketInject(); await persist(true); return {deleted: dates.length}; } await IDB.put('market:store', m); marketInject(); await persist(true); return {deleted: dates.length};
 }
 const mktDates = () => Object.keys(Market.data?.days || {}).sort();
+/* the latest price of every symbol (its last trading day in the daily data), one map for every page */
+function mktLast() {
+  const days = Market.data?.days || {}, ds_ = Object.keys(days).sort(), key = Market.version + '|' + ds_.length + '|' + (ds_[ds_.length - 1] || '');
+  if (Market._last && Market._lastKey === key) return Market._last;
+  const m = new Map();
+  for (let i = ds_.length - 1; i >= Math.max(0, ds_.length - 15); i--) for (const r of days[ds_[i]]) if (!m.has(r[0]) && isNum(r[MF.c]))
+    m.set(r[0], {date: ds_[i], c: r[MF.c], pc: r[MF.pc], pct: r[MF.pct], v: r[MF.v], t: r[MF.t], hi52: r[MF.hi52], lo52: r[MF.lo52]});
+  Market._last = m; Market._lastKey = key; return m;
+}
+const mktPx = sym => mktLast().get(String(sym || '').toUpperCase()) || null;
 
 /* ---------- admin portal ---------- */
 const MA = {parsed: null, files: [], busy: false};

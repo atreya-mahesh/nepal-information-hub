@@ -297,6 +297,50 @@ async function fundLoadExt() {
   const add = j.rows.filter(r => r.symbol && !have.has((r.asof || j.asof) + '|' + r.symbol)).map(r => ({...r, asof: r.asof || j.asof, _m: true}));
   if (add.length) { d.rows.push(...add); sortRows(d); }
 }
+/* Keeps every page on the same numbers.
+   1. Price: the fundamentals snapshot is as of the day it was scraped. When the daily price data is newer, a row for that day
+      is added (in memory) with the same EPS / book value and the price-based figures worked out again, so the company page,
+      peers, screener, sector valuation and quant tools all show the price the Stock market pages show.
+   2. Statements: approved figures (Google Sheets on the website, annual reports read in the admin) of every company join the
+      company_financials dataset, so balance-sheet items (assets, equity, share capital …) are there for all companies.
+   3. Gaps: share capital, net profit, EPS and book value from NEPSE fill the same fiscal year where a statement lacks them. */
+function syncFundamentals() {
+  const d = ds('stock_fundamentals'); if (!d || typeof mktLast !== 'function') return;
+  d.rows = d.rows.filter(r => !r._px);
+  const last = new Map(); d.rows.forEach(r => { const o = last.get(r.symbol); if (!o || String(r.asof || '') >= String(o.asof || '')) last.set(r.symbol, r); });
+  const px = mktLast(), add = [], rnd = (v, k) => isNum(v) && isFinite(v) ? Math.round(v * 10 ** k) / 10 ** k : null;
+  last.forEach((r, sym) => { const p = px.get(sym); if (!p || !(p.c > 0) || !(p.date > String(r.asof || ''))) return;
+    const shares = isNum(r.shares) && r.shares > 0 ? r.shares : isNum(r.mcap) && r.ltp > 0 ? r.mcap / r.ltp : null, c = p.c;
+    add.push({...r, asof: p.date, ltp: c, mcap: shares ? rnd(shares * c, 0) : r.mcap, shares: shares ?? r.shares,
+      pe: r.eps > 0 ? rnd(c / r.eps, 2) : null, pb: r.bvps > 0 ? rnd(c / r.bvps, 2) : null, dy: isNum(r.dps) ? rnd(r.dps / c, 4) : r.dy,
+      graham_disc: r.graham > 0 ? rnd(c / r.graham - 1, 4) : r.graham_disc, _m: true, _px: true}); });
+  if (add.length) { d.rows.push(...add); sortRows(d); }
+}
+const FIN_FILL = {share_capital: 'paidup', net_profit: 'profit', eps: 'eps', bvps: 'bvps'};
+async function stmtLoadAll() {
+  if (stmtLoadAll.done) return stmtLoadAll.done;
+  return stmtLoadAll.done = (async () => {
+    const [f, k] = await Promise.all([srcJson('data/market/statements/all.json').catch(() => null),
+      location.protocol === 'file:' ? null : fetch('api/sheets?a=stmt_all', {cache: 'no-store'}).then(r => r.ok ? r.json() : null).catch(() => null)]);
+    const all = {...((f && f.companies) || {})};
+    Object.entries((k && k.ok && k.companies) || {}).forEach(([sym, st]) => { const o = all[sym]; if (!o) { all[sym] = st; return; }
+      const ky = new Set((st.rows || []).map(r => r.fy)), kq = new Set((st.quarters || []).map(r => r.fy + 'Q' + r.q));
+      all[sym] = {...o, ...st, rows: [...(st.rows || []), ...(o.rows || []).filter(r => !ky.has(r.fy))], quarters: [...(st.quarters || []), ...(o.quarters || []).filter(r => !kq.has(r.fy + 'Q' + r.q))], info: {...(o.info || {}), ...(st.info || {})}}; });
+    STMT.all = all; stmtInject(); return all;
+  })();
+}
+const STMT = {all: {}};
+function stmtInject() {
+  const d = ds('company_financials') || (typeof rpEnsureFinDs === 'function' ? rpEnsureFinDs() : null); if (!d) return;
+  d.rows = d.rows.filter(r => !r._all);
+  const have = new Set(d.rows.map(r => r.symbol + '|' + r.fy)), add = [];
+  Object.entries(STMT.all).forEach(([sym, st]) => (st.rows || []).forEach(r => { if (r.fy && !have.has(sym + '|' + r.fy)) { have.add(sym + '|' + r.fy); add.push({...r, symbol: sym, _m: true, _all: true}); } }));
+  /* NEPSE latest annual figures fill the gaps of the same fiscal year (only rows added here: saved rows are never changed) */
+  const fd = ds('stock_fundamentals'), snap = new Map(); (fd?.rows || []).forEach(r => { if (r.report === 'annual' || r.quarter === 4) { const o = snap.get(r.symbol); if (!o || String(r.asof) >= String(o.asof)) snap.set(r.symbol, r); } });
+  [...d.rows.filter(r => r._m), ...add].forEach(r => { const s = snap.get(r.symbol); if (!s || s.fy !== r.fy) return; Object.entries(FIN_FILL).forEach(([k, f]) => { if (!isNum(r[k]) && isNum(s[f])) { r[k] = s[f]; (r._filled = r._filled || []).push(k); } }); });
+  if (add.length) { d.rows.push(...add); sortRows(d); }
+}
+
 /* ============================== OVERVIEW ============================== */
 function smiVal(prefix, back = 0) { const d = ds('smi'), c = colBy(d, prefix); if (!c) return null; const r = d.rows[d.rows.length - 1 - back]; return r ? r[c.k] : null; }
 /* background pictures for the Today tiles (drawn here, no image files) */
@@ -1340,11 +1384,13 @@ new MutationObserver(redraw).observe(document.documentElement, {attributes: true
   if (IS_ADMIN && location.protocol !== 'file:' && !(await serverAlive())) { Store.mode = 'github'; await ghGate(); }
   await loadDb();
   if (IS_ADMIN) { await adminGate(); if (Store.mode === 'server' && Store.firstRun) await persist(true); }
+  if (IS_ADMIN && window.nihGuardOff) nihGuardOff();   // the administrator may use the developer tools
   await marketLoad(); marketInject(); try { await marketExtras(); } catch (e) { console.warn(e); }
   buildNav(); applyBrand();
   try { await newsBoot(); } catch (e) { console.error(e); }
   try { await labInit(); } catch (e) { console.warn(e); }
-  try { await fundLoadExt(); } catch (e) { console.warn(e); }
+  try { await fundLoadExt(); syncFundamentals(); } catch (e) { console.warn(e); }
+  stmtLoadAll().catch(e => console.warn(e));
   if (IS_ADMIN) autoSyncFolders().then(() => { if (Object.keys(Store.db.imports || {}).length) { afterDataChange(); if (!NO_REDRAW.includes(cur)) show(cur); } });
   const sm = ds('smi'); if (sm) $('#latestFy').innerHTML = `Latest annual data <b>FY ${esc(last(sm.rows)?.fy || '')}</b>`;
   let start = decodeURIComponent(location.hash.slice(1));
