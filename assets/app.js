@@ -1183,7 +1183,7 @@ function renderStock(host) {
       <div class="tbl scroll" style="max-height:380px"><table id="tIss"></table></div>
     </div>
   </div>`;
-  if (!IS_ADMIN) ['#qnGo', '#qsGo'].forEach(id => { const b = p.querySelector(id); if (!b) return; b.closest('.actions').hidden = true; const f = b.closest('.card')?.querySelector('form'); if (f) f.hidden = true; });   // the public dashboard only shows data
+  p.querySelectorAll('#qNepse, #qSym, #qnGo, #qsGo').forEach(el => (el.closest('.actions') || el).remove());   // the dashboard only shows data; prices are entered in Admin › Data entry
   const tn = isNum(l?.turnover) ? l.turnover : null;
   kpis('#kpisStk', [
     l ? {k: `NEPSE, ${l.date}`, v: fmt(l.nepse, 2), chip: l0 ? arrow(l.nepse, l0.nepse) + ' ' + fmt(l.nepse - l0.nepse, 2) + ' (' + fmt(pct(l.nepse, l0.nepse), 2) + '%)' : 'first entry', dir: dirc(l.nepse, l0?.nepse)}
@@ -1196,9 +1196,9 @@ function renderStock(host) {
   ]);
   const nm = seg('#nepseMeas', () => drawNepse(nm()));
   drawNepse('nepse');
-  $('#qnGo').onclick = () => quickSave('nepse_daily', {date: 'qn_date', date_bs: 'qn_bs', nepse: 'qn_nepse', sensitive: 'qn_sens', float: 'qn_float', turnover: 'qn_turn', shares: 'qn_sh', txns: 'qn_tx'}, '#qnMsg', ['date', 'nepse']);
-  $('#qnMore').onclick = () => { Entry.id = 'nepse_daily'; Entry.editing = null; show('entry'); };
-  $('#qsGo').onclick = () => { quickSave('stock_ohlc', {date: 'qs_date', symbol: 'qs_sym', close: 'qs_close', volume: 'qs_vol'}, '#qsMsg', ['date', 'symbol', 'close'], r => { r.symbol = String(r.symbol).toUpperCase(); Stk.sym = r.symbol; }); };
+  if ($('#qnGo')) $('#qnGo').onclick = () => quickSave('nepse_daily', {date: 'qn_date', date_bs: 'qn_bs', nepse: 'qn_nepse', sensitive: 'qn_sens', float: 'qn_float', turnover: 'qn_turn', shares: 'qn_sh', txns: 'qn_tx'}, '#qnMsg', ['date', 'nepse']);
+  if ($('#qnMore')) $('#qnMore').onclick = () => { Entry.id = 'nepse_daily'; Entry.editing = null; show('entry'); };
+  if ($('#qsGo')) $('#qsGo').onclick = () => { quickSave('stock_ohlc', {date: 'qs_date', symbol: 'qs_sym', close: 'qs_close', volume: 'qs_vol'}, '#qsMsg', ['date', 'symbol', 'close'], r => { r.symbol = String(r.symbol).toUpperCase(); Stk.sym = r.symbol; }); };
   if ($('#symSel')) $('#symSel').onchange = e => { Stk.sym = e.target.value; drawSym(); };
   $('#stkFy').onchange = e => { Stk.fy = e.target.value; drawSecIdx(); drawTurn(); };
   $('#issType').onchange = () => drawIss();
@@ -1297,7 +1297,7 @@ const R = {ov: renderOv, real: renderReal, px: renderPx, ext: renderExt, fis: re
   about: () => renderAbout(), aabout: () => renderAboutAdmin(), datalib: () => renderDataLib(), asrc: () => renderSourcesAdmin(), acomp: () => renderCompAdmin(), amarket: () => renderMarketAdmin(), ahome: () => renderAdminHome(), amenu: () => renderMenuEditor(), anotice: () => renderNoticeAdmin(), apubs: () => renderPubsAdmin(), afloor: () => renderFloorAdmin(), alib: () => renderLibrary(), aset: () => renderAdminSettings(), anrb: () => renderNrbIngest(),
   sdata: () => { $('#p-sdata').innerHTML = '<div id="stockBody" style="display:grid;gap:18px"></div>'; renderStockData(); },
   qseries: () => { $('#p-qseries').innerHTML = '<div id="qsSrc"></div>'; qsRenderSources($('#qsSrc')); }};
-Object.assign(R, {ws: () => renderWorkspace(), sbuild: () => renderSurveyBuilder(), svy: () => renderParticipate(), enum: () => renderEnumApply(), alab: () => renderLabAdmin(), afin: () => renderSheetsAdmin(), afund: () => renderFundReview(), adocs: () => renderDocsAdmin()});
+Object.assign(R, {dval: () => { FH.autoDet = true; FH.view = 'co'; StkHub.sub = 'fa'; show('stk-fa'); if (!FH.sym) toast('Search a company: its detailed model opens below the valuation.'); }, ws: () => renderWorkspace(), sbuild: () => renderSurveyBuilder(), svy: () => renderParticipate(), enum: () => renderEnumApply(), alab: () => renderLabAdmin(), afin: () => renderSheetsAdmin(), afund: () => renderFundReview(), adocs: () => renderDocsAdmin()});
 LAB_TOOLS.forEach(k => { const f = R[k]; R[k] = () => labGate(k, f); });
 STK_SUBS.concat([['daily'], ['rrg'], ['val'], ['rep']]).forEach(([k]) => { R['stk-' + k] = () => { StkHub.sub = k; renderStockHub(true); }; });
 R.ind = () => renderIndExplorer();

@@ -9,6 +9,8 @@ const BAD_UA = /(python|requests|urllib|aiohttp|httpx|scrapy|curl|wget|go-http|j
 
 export default function middleware(request) {
   const h = request.headers, ua = h.get('user-agent') || '', url = new URL(request.url);
+  const sk = process.env.SHEET_KEY;   // the sector Google Sheets (Apps Script) read the reviewed data with this key
+  if (sk && sk.length >= 12 && h.get('x-nih-key') === sk && url.pathname.startsWith('/data/market/')) return;
   const deny = why => new Response(JSON.stringify({ok: false, error: 'Not available'}), {status: 403, headers: {'content-type': 'application/json', 'cache-control': 'no-store', 'x-nih-deny': why}});
   if (!ua || BAD_UA.test(ua)) return deny('agent');
   const site = h.get('sec-fetch-site');

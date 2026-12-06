@@ -133,7 +133,7 @@ def make_templates(out_dir=TPL):
                                   'Period headers: "2081/82" for an audited annual year; "2082/83 Q1" .. "Q4" for quarterly reports (figures to date).',
                                   'Amounts in rupees. If you type Rs \'000 or Rs million, write that unit in cell B1 of the company tab.',
                                   'Percentages as numbers (13.5 means 13.5%). Leave a cell empty when the report does not give it.',
-                                  'Companies tab: one row per company. ' + ('Projects tab: one row per hydropower project (feeds the project-finance model and the river map).' if fam == 'hydro' else ''),
+                                  'Settings tab: the website and the key used by the automatic fill (Extensions > Apps Script, see the admin page). Companies tab: one row per company. ' + ('Projects tab: one row per hydropower project (feeds the project-finance model and the river map).' if fam == 'hydro' else ''),
                                   'EPS and book value per share are pre-filled from NEPSE where it has them: check them against the report.',
                                   '', f'Made {dt.date.today().isoformat()} from {len(cos)} listed companies.'], 1):
             ws.cell(i, 1, line).font = Font(bold=(i == 1), size=13 if i == 1 else 11)
@@ -156,6 +156,10 @@ def make_templates(out_dir=TPL):
             dv2 = DataValidation(type='list', formula1='"' + ','.join(BASINS) + '"', allow_blank=True); wp.add_data_validation(dv2); dv2.add('E2:E2000')
             dv3 = DataValidation(type='list', formula1='"Operating,Under construction,Planned"', allow_blank=True); wp.add_data_validation(dv3); dv3.add('I2:I2000')
             wp.freeze_panes = 'C2'
+        wset = wb.create_sheet('Settings')            # read by the Apps Script that fills the sheet from the website
+        for i, (k_, v_) in enumerate([('Website', 'https://nepalinformationhub-iota.vercel.app'), ('Key', ''), ('Sector', name)], 1):
+            wset.cell(i, 1, k_).font = B; wset.cell(i, 2, v_)
+        wset.column_dimensions['A'].width = 12; wset.column_dimensions['B'].width = 50
         wi = wb.create_sheet('Items')
         for j, c in enumerate(['Code', 'Line item', 'Statement', 'Unit'], 1):
             x = wi.cell(1, j, c); x.fill = H; x.font = HF
@@ -197,6 +201,10 @@ def make_templates(out_dir=TPL):
                 t.column_dimensions[t.cell(3, j).column_letter].width = 16
             t.freeze_panes = 'D4'
         fn = os.path.join(out_dir, f'NIH-financials-{key}.xlsx'); wb.save(fn); made.append({'sector': name, 'key': key, 'file': f'data/market/templates/NIH-financials-{key}.xlsx', 'companies': len(cos)})
+    gs = os.path.join(ROOT, 'sheets', 'NIH-sheets.gs')
+    if os.path.exists(gs):
+        import shutil
+        shutil.copy2(gs, os.path.join(out_dir, 'NIH-sheets.gs'))
     _jsave(os.path.join(out_dir, 'index.json'), {'made': dt.datetime.now().isoformat(timespec='minutes'), 'templates': made})
     return made
 
@@ -242,7 +250,7 @@ def parse_workbook(data):
                     continue
                 d = {head[i]: r[i] for i in range(min(len(head), len(r))) if head[i]}
                 d['Symbol'] = str(d.get('Symbol') or '').strip().upper(); out['projects'].append(d)
-        elif name.lower() in ('readme', 'items'):
+        elif name.lower() in ('readme', 'items', 'settings', 'updates'):
             continue
         else:
             sym = re.sub(r'[^\w.&-]', '', name).upper()

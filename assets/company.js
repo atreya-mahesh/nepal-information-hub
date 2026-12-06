@@ -106,6 +106,7 @@ async function renderCompany(opt = {}) {
 /* ---------------- company view ---------------- */
 function fhDrawCompany(co, fr, all, opt = {}) {
   const host = $('#fhCo'), t = T(), sym = co.symbol || fr.symbol;
+  if (FH.autoDet && !opt.staged) { FH.det = sym; FH.autoDet = false; setTimeout(() => $('#fhDet')?.scrollIntoView({behavior: 'smooth', block: 'start'}), 400); }
   const sector = co.sector || fr.sector || '', kind = FH_KIND(sector), peers = all.filter(r => r.sector === sector);
   const px = co.price || {}, ltp = px.ltp ?? fr.ltp, prev = px.prev, ch = isNum(ltp) && isNum(prev) && prev ? (ltp / prev - 1) * 100 : null;
   const reps = co.reports || [], divs = co.dividends || [], last = reps[0] || {}, face = co.face || 100;
@@ -268,9 +269,14 @@ function fhValuation(v) {
       <tr class="fh-med"><td><b>Average of available methods</b></td><td class="sub">${ok.length} of ${M.length}</td><td class="num"><b>${isNum(avgV) ? 'Rs ' + fmt(avgV, 0) : '–'}</b></td><td class="num"><b>${fhPct(up(avgV), 0)}</b></td></tr></tbody></table></div>
     ${checks.length ? `<h3>Industry checks${lf.fy ? ' · ' + esc(lf.fy) : ''}</h3><div class="fh-grid">${checks.map(([a, b, c]) => `<div class="fh-m"><span>${a}</span><b>${b}</b><i>${c}</i></div>`).join('')}</div>` : ''}
     <p class="sub">Price Rs ${fhN(v.ltp)} · EPS ${fhN(v.eps)} · BVPS ${fhN(v.bv)} · DPS ${fhN(v.dps)} · ROE ${fhPct(roe)} · payout ${fhPct(payout, 0)}. Estimates from published figures and your inputs; not investment advice.</p>
-    <div class="actions"><button class="btn small" id="fhDetBtn">${FH.det === v.sym ? 'Hide' : 'Open'} the detailed ${esc(FH_KIND_NAME[k].toLowerCase())} model${k === 'hydro' ? ' (projects, rivers, map, PPA, licence)' : FH_BANKISH(k) ? ' (5-year NRB-rule projection)' : ''}</button></div><div id="fhDet" style="display:grid;gap:18px"></div>`;
-  $('#fhDetBtn').onclick = () => { FH.det = FH.det === v.sym ? null : v.sym; fhValuation(v); };
-  if (FH.det === v.sym) fhDetailed($('#fhDet'), v);
+    <div class="fh-cta${FH.det === v.sym && labOk() ? ' open' : ''}"><div class="fh-cta-txt"><span class="fh-cta-tag">${labOk() ? 'Research workspace' : '🔒 Research workspace members'}</span>
+      <b>Detailed ${esc(FH_KIND_NAME[k].replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase()))} model</b><span>${k === 'hydro' ? 'Project-finance DCF for every project: rivers and basins on the map, PPA tariffs, generation, royalty, tax holiday, licence expiry, debt service.' : FH_BANKISH(k) ? 'Five-year projection under NRB rules: loan and deposit growth, CAR and CD limits, provisioning, distributable profit, excess return, DDM and justified P/B.' : k === 'life' ? 'Embedded value and appraisal value from the actuarial figures, with sensitivities.' : k === 'nonlife' ? 'Combined ratio, float and solvency driven valuation with scenarios.' : 'Working-capital DCF, EV/EBITDA and P/E against peers, with scenarios.'}</span></div>
+      <button class="btn fh-cta-btn" id="fhDetBtn">${!labOk() ? 'Log in to open' : FH.det === v.sym ? 'Hide the model' : 'Open the model →'}</button></div><div id="fhDet" style="display:grid;gap:18px"></div>`;
+  $('#fhDetBtn').onclick = () => {
+    if (!labOk()) { FH.detWant = v.sym; const d = $('#fhDet'); d.innerHTML = `<div class="lab-wrap">${labAuthCard('The detailed valuation models are part of the Research workspace. Sign up or log in to open them.')}</div>`; labAuthWire(d); d.scrollIntoView({behavior: 'smooth', block: 'center'}); return; }
+    FH.det = FH.det === v.sym ? null : v.sym; fhValuation(v); if (FH.det) $('#fhDet').scrollIntoView({behavior: 'smooth', block: 'start'}); };
+  if (FH.detWant === v.sym && labOk()) { FH.det = v.sym; FH.detWant = null; fhValuation(v); return; }   // just logged in from this button
+  if (FH.det === v.sym && labOk()) fhDetailed($('#fhDet'), v);
   const num_ = (id, f) => { const el = $(id); if (el) el.onchange = () => { f(parseFloat(el.value)); fhValuation(v); }; };
   num_('#fvR', x => st.r = Math.max(0.02, (x || FH_R[k]) / 100)); num_('#fvG1', x => st.g1 = (x || 0) / 100); num_('#fvG2', x => st.g2 = (x || 0) / 100); num_('#fvN', x => st.years = Math.max(1, Math.round(x || 25))); num_('#fvM', x => st.mult = Math.max(0, x || 8));
 }
@@ -517,6 +523,12 @@ async function renderSheetsAdmin() {
       <div class="ctrls"><button class="btn small ghost" id="asTpl">Make templates</button><button class="btn small ghost" id="asRef">↻ Refresh</button></div></div>
     ${local ? '' : '<p class="msg warn">This works on the admin computer (start-windows.bat).</p>'}<div class="msg" id="asMsg"></div><div id="asList"></div></div>
     <div class="card wide" id="asView" hidden></div>
+    <div class="card wide"><h2>Automatic fill of the sheets</h2><p class="sub">Each sector sheet can fill itself every day with what the website already has (NEPSE EPS, book value, profit, paid-up capital, shares, dividends, and statements approved here). It fills only empty cells, never what you typed; filled cells turn light blue with a note. New periods get a column, newly listed companies get a tab.</p>
+      <ol class="sub" style="display:grid;gap:6px;padding-left:20px">
+      <li>Once, in Vercel: <b>Settings › Environment Variables</b> › add <code>SHEET_KEY</code> (a password of 12+ characters) › <b>Redeploy</b>.</li>
+      <li>In each sector Google Sheet: <b>Extensions › Apps Script</b>, delete what is there, paste the script (<a href="data/market/templates/NIH-sheets.gs" download>NIH-sheets.gs ⤓</a>, open it in Notepad and copy all), press <b>Save</b>, close the tab.</li>
+      <li>Reload the Google Sheet. A menu <b>NIH</b> appears: <b>NIH › Set up</b>, allow access when Google asks, paste the same <code>SHEET_KEY</code>.</li>
+      <li>It runs every day around 10 am, before the website reads the sheet at 12:00 (and <b>NIH › Update now</b> any time). The <b>Updates</b> tab shows what it filled. The website reads the sheet again at the next daily run; changes wait here for approval.</li></ol></div>
     <div class="card wide"><h2>How to link a sheet</h2><ol class="sub" style="display:grid;gap:6px;padding-left:20px">
       <li>Press <b>Make templates</b>, then <b>Template ⤓</b> for a sector (an Excel file with a tab for every listed company in it).</li>
       <li>In Google Drive: <b>New › File upload</b>, choose the file; open it and choose <b>File › Save as Google Sheets</b>.</li>

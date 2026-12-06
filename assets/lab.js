@@ -5,7 +5,7 @@
 'use strict';
 
 const LABS = {tok: '', user: null, admin: false, ready: false, down: '', authTab: 'login'};
-const LAB_TOOLS = ['analysis', 'study', 'quant', 'opt', 'sem', 'sbuild'];
+const LAB_TOOLS = ['analysis', 'study', 'quant', 'opt', 'sem', 'sbuild', 'dval'];
 const LAB_ICONS = {
   analysis: '<path d="M4 19V5M4 19h16M8 15l3-4 3 2 4-6"/>',
   study: '<path d="M6 3h9l3 3v15H6zM9 9h6M9 13h6M9 17h4"/>',
@@ -13,13 +13,14 @@ const LAB_ICONS = {
   opt: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/>',
   sem: '<rect x="3" y="4" width="6" height="5" rx="1"/><rect x="15" y="4" width="6" height="5" rx="1"/><rect x="9" y="15" width="6" height="5" rx="1"/><path d="M6 9v3h12V9M12 12v3"/>',
   sbuild: '<path d="M5 3h14v18H5zM8 8h1M11 8h5M8 12h1M11 12h5M8 16h1M11 16h5"/>',
+  dval: '<path d="M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6"/><path d="M12 9.5v2M10.8 10.5h2.4"/>',
   svy: '<path d="M4 5h16v11H8l-4 4zM8 9h8M8 12h5"/>',
   enum: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6M17 4l2 2 3-3"/>'};
 const labIcon = (k, s = 28) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LAB_ICONS[k] || ''}</svg>`;
-const LAB_DESC = {analysis: 'Upload a dataset and run descriptive statistics, tests, regressions and charts.', study: 'Step-by-step research workflow: data, diagnostics, models and a write-up.',
+const LAB_DESC = {dval: 'Detailed valuation by industry: NRB-rule bank projections, hydropower project finance with rivers and map, insurance embedded value, trading and manufacturing DCF.', analysis: 'Upload a dataset and run descriptive statistics, tests, regressions and charts.', study: 'Step-by-step research workflow: data, diagnostics, models and a write-up.',
   quant: 'Returns, risk, portfolio and time-series models on NEPSE and your own data.', opt: 'Linear / integer optimisation and allocation problems.', sem: 'Factor analysis and structural equation models for survey data.',
   sbuild: 'Build surveys like Google Forms, collect answers on mobile (with location if you want) and export to Excel.'};
-const labLabel = k => ({...BUILTIN, sbuild: 'Survey builder'})[k] || k;
+const labLabel = k => ({...BUILTIN, sbuild: 'Survey builder', dval: 'Detailed valuation models'})[k] || k;
 
 function labStoreGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
 function labStoreSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} }
@@ -92,7 +93,7 @@ function labAuthWire(root) {
 function renderWorkspace() {
   const p = $('#p-ws');
   if (!labOk()) {   // show what is inside (locked), with sign-up / login beside it
-    p.innerHTML = `<div class="lab-split"><div class="card lab-peek"><div><h2>What's inside the Research workspace</h2><p class="sub">Six research tools for registered members. ${LABS.user ? 'Your account is waiting for approval.' : 'Sign up free (or log in) to open them.'}</p></div>
+    p.innerHTML = `<div class="lab-split"><div class="card lab-peek"><div><h2>What's inside the Research workspace</h2><p class="sub">${['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'][LAB_TOOLS.length] || LAB_TOOLS.length} research tools for registered members. ${LABS.user ? 'Your account is waiting for approval.' : 'Sign up free (or log in) to open them.'}</p></div>
       <div class="lab-tiles">${LAB_TOOLS.map(k => `<button class="lab-tile locked" data-peek="${k}" title="Log in to open">${labIcon(k, 34)}<span class="lab-lock" aria-hidden="true">🔒</span><b>${esc(labLabel(k))}</b><span>${esc(LAB_DESC[k])}</span></button>`).join('')}</div></div>
       <div class="lab-side">${labAuthCard('Create a free account or log in. The administrator approves new accounts.')}</div></div>`;
     labAuthWire(p);
