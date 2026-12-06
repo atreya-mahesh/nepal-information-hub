@@ -1349,6 +1349,6 @@ new MutationObserver(redraw).observe(document.documentElement, {attributes: true
   const sm = ds('smi'); if (sm) $('#latestFy').innerHTML = `Latest annual data <b>FY ${esc(last(sm.rows)?.fy || '')}</b>`;
   let start = decodeURIComponent(location.hash.slice(1));
   if (!isRoute(start)) { try { start = localStorage.getItem(IS_ADMIN ? 'nih-atab' : 'nmm-tab') || (IS_ADMIN ? 'ahome' : 'ov'); } catch (e) { start = IS_ADMIN ? 'ahome' : 'ov'; } }
-  if (typeof chatInit === 'function' && Store.mode !== 'static') chatInit();
+  if (typeof chatInit === 'function') chatInit();
   show(start);
 })();

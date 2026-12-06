@@ -125,7 +125,8 @@ def make_templates(out_dir=TPL):
     src, comps = _companies(); made = []
     H = PatternFill('solid', fgColor='1F3A5F'); HF = Font(bold=True, color='FFFFFF'); SEC = PatternFill('solid', fgColor='E8EEF5'); B = Font(bold=True)
     for key, name, fam in SECTORS:
-        cos = [c for c in comps if (c.get('sector') or '').strip().lower() == name.lower()]
+        _n = lambda x: (x or '').strip().lower().rstrip('s')
+        cos = [c for c in comps if _n(c.get('sector')) == _n(name)]
         wb = Workbook(); ws = wb.active; ws.title = 'README'
         for i, line in enumerate([f'Nepal Information Hub · {name} · company financials', '',
                                   'One tab per company (tab name = NEPSE symbol). Add a tab by copying an existing one and renaming it to the symbol.',
@@ -133,7 +134,7 @@ def make_templates(out_dir=TPL):
                                   'Period headers: "2081/82" for an audited annual year; "2082/83 Q1" .. "Q4" for quarterly reports (figures to date).',
                                   'Amounts in rupees. If you type Rs \'000 or Rs million, write that unit in cell B1 of the company tab.',
                                   'Percentages as numbers (13.5 means 13.5%). Leave a cell empty when the report does not give it.',
-                                  'Settings tab: the website and the key used by the automatic fill (Extensions > Apps Script, see the admin page). Companies tab: one row per company. ' + ('Projects tab: one row per hydropower project (feeds the project-finance model and the river map).' if fam == 'hydro' else ''),
+                                  'Automatic fill: Extensions > Apps Script (see the admin page); its settings and key stay private in the script. Companies tab: one row per company. ' + ('Projects tab: one row per hydropower project (feeds the project-finance model and the river map).' if fam == 'hydro' else ''),
                                   'EPS and book value per share are pre-filled from NEPSE where it has them: check them against the report.',
                                   '', f'Made {dt.date.today().isoformat()} from {len(cos)} listed companies.'], 1):
             ws.cell(i, 1, line).font = Font(bold=(i == 1), size=13 if i == 1 else 11)
@@ -156,10 +157,6 @@ def make_templates(out_dir=TPL):
             dv2 = DataValidation(type='list', formula1='"' + ','.join(BASINS) + '"', allow_blank=True); wp.add_data_validation(dv2); dv2.add('E2:E2000')
             dv3 = DataValidation(type='list', formula1='"Operating,Under construction,Planned"', allow_blank=True); wp.add_data_validation(dv3); dv3.add('I2:I2000')
             wp.freeze_panes = 'C2'
-        wset = wb.create_sheet('Settings')            # read by the Apps Script that fills the sheet from the website
-        for i, (k_, v_) in enumerate([('Website', 'https://nepalinformationhub-iota.vercel.app'), ('Key', ''), ('Sector', name)], 1):
-            wset.cell(i, 1, k_).font = B; wset.cell(i, 2, v_)
-        wset.column_dimensions['A'].width = 12; wset.column_dimensions['B'].width = 50
         wi = wb.create_sheet('Items')
         for j, c in enumerate(['Code', 'Line item', 'Statement', 'Unit'], 1):
             x = wi.cell(1, j, c); x.fill = H; x.font = HF
@@ -250,7 +247,15 @@ def parse_workbook(data):
                     continue
                 d = {head[i]: r[i] for i in range(min(len(head), len(r))) if head[i]}
                 d['Symbol'] = str(d.get('Symbol') or '').strip().upper(); out['projects'].append(d)
-        elif name.lower() in ('readme', 'items', 'settings', 'updates'):
+        elif name.lower() == 'updates':      # log written by the sheet's script: the last line is its status
+            head = [str(h or '').strip() for h in rows[0]]; last = rows[-1] if len(rows) > 1 else None
+            if last:
+                out['auto'] = {head[i]: (last[i].isoformat(timespec='minutes') if hasattr(last[i], 'isoformat') else last[i]) for i in range(min(len(head), len(last))) if head[i]}
+                out['auto']['runs'] = len(rows) - 1
+        elif name.lower() == 'settings':
+            out['settings_tab'] = True       # an old Settings tab is still in the sheet (it may hold the key): remove it
+            out['problems'].append('A Settings tab is still in the sheet: in the sheet choose NIH › Remove Settings tab and lock Updates.')
+        elif name.lower() in ('readme', 'items'):
             continue
         else:
             sym = re.sub(r'[^\w.&-]', '', name).upper()

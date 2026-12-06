@@ -60,6 +60,8 @@ function person(b) {
   if (!o.age || o.age < 10 || o.age > 100) throw new Error('Please enter a valid age.');
   return o;
 }
+/* automatic approval of sign-ups, on until a date (or until turned off) */
+const autoOn = c => !!(c && c.auto_approve && (!c.until || Date.now() < Date.parse(c.until)));
 const pubUser = u => u && ({name: u.name, email: u.email, age: u.age, college: u.college, subject: u.subject, status: u.status, created: u.created, last: u.last});
 const QTYPES = ['short', 'para', 'number', 'email', 'phone', 'date', 'time', 'single', 'multi', 'dropdown', 'scale', 'rating', 'yesno', 'section', 'location'];
 function cleanSurvey(b, old, owner) {
@@ -82,12 +84,12 @@ async function handle(a, b, auth, adminKey, ua) {
   const needAdmin = () => { if (!isAdmin) throw Object.assign(new Error('Admin key required (Admin > Research lab > set the key).'), {code: 401}); };
   const needMember = () => { if (!member && !isAdmin) throw Object.assign(new Error('Please log in with an approved account.'), {code: 401}); };
   switch (a) {
-    case 'cfg': { const c = await store.cfg(); return {auto_approve: !!c.auto_approve, storage: true}; }
+    case 'cfg': { const c = await store.cfg(); return {auto_approve: autoOn(c), storage: true}; }
     case 'signup': {
       const o = person(b), pw = String(b.password || ''); if (pw.length < 6) throw new Error('Password must be at least 6 characters.');
       if (await store.user(o.email)) throw new Error('An account with this email already exists. Log in instead.');
       const c = await store.cfg(), salt = crypto.randomBytes(16).toString('hex');
-      const u = {...o, pw: {s: salt, h: hashPw(pw, salt)}, status: c.auto_approve ? 'approved' : 'pending', created: now(), last: null};
+      const u = {...o, pw: {s: salt, h: hashPw(pw, salt)}, status: autoOn(c) ? 'approved' : 'pending', created: now(), last: null};
       await store.putUser(u); return {user: pubUser(u), token: token(u.email)};
     }
     case 'login': {
@@ -133,7 +135,7 @@ async function handle(a, b, auth, adminKey, ua) {
     case 'admin_user': { needAdmin(); const e = str(b.email, 160).toLowerCase(); if (b.delete) { await store.delUser(e); return {}; } const u = await store.user(e); if (!u) throw new Error('No such member.');
       if (['approved', 'pending', 'rejected'].includes(b.status)) u.status = b.status; await store.putUser(u); return {user: pubUser(u)}; }
     case 'admin_enum': { needAdmin(); const id = str(b.id, 40); if (b.delete) { await store.delEnum(id); return {}; } const x = await store.enumOne(id); if (!x) throw new Error('Not found.'); x.status = str(b.status, 20) || x.status; await store.putEnum(x); return {}; }
-    case 'admin_cfg': { needAdmin(); const c = await store.cfg(); c.auto_approve = !!b.auto_approve; await store.putCfg(c); return {cfg: c}; }
+    case 'admin_cfg': { needAdmin(); const c = await store.cfg(); c.auto_approve = !!b.auto_approve; c.until = c.auto_approve && b.until && !isNaN(Date.parse(b.until)) ? new Date(b.until).toISOString() : null; await store.putCfg(c); return {cfg: c}; }
     case 'admin_survey': { needAdmin(); const s = await store.survey(str(b.id, 40)); if (!s) throw new Error('Not found.'); if (typeof b.open === 'boolean') s.settings.open = b.open; if (typeof b.listed === 'boolean') s.settings.listed = b.listed; await store.putSurvey(s); return {}; }
     default: throw new Error('Unknown action');
   }

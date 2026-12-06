@@ -79,9 +79,16 @@ async function fhCompany(sym, staged) {
   const key = (staged ? 'new:' : '') + sym; if (FH.co[key] !== undefined) return FH.co[key];
   FH.co[key] = await srcJson(`data/market/company${staged ? '_new' : ''}/${encodeURIComponent(sym)}.json`).catch(() => null); return FH.co[key];
 }
+async function fhSheetStmt(sym) {   // statements approved from the Google Sheets (kept by the live website)
+  if (location.protocol === 'file:') return null;
+  try { const r = await fetch('api/sheets?a=stmt&sym=' + encodeURIComponent(sym), {cache: 'no-store'}); if (!r.ok) return null; const j = await r.json(); return j.ok ? j.statement : null; } catch (e) { return null; }
+}
 async function fhStatements(sym) {   // approved statement files join the company_financials dataset (in memory only)
   if (FH.st[sym]) return; FH.st[sym] = true;
-  const j = await srcJson(`data/market/statements/${encodeURIComponent(sym)}.json`).catch(() => null), d = ds('company_financials'); FH.stx[sym] = j || null;
+  const [f, k] = await Promise.all([srcJson(`data/market/statements/${encodeURIComponent(sym)}.json`).catch(() => null), fhSheetStmt(sym)]);
+  let j = f || k; if (f && k) { const ky = new Set((k.rows || []).map(r => r.fy)), kq = new Set((k.quarters || []).map(r => r.fy + 'Q' + r.q));
+    j = {...f, ...k, rows: [...(k.rows || []), ...(f.rows || []).filter(r => !ky.has(r.fy))].sort((a, b) => a.fy < b.fy ? -1 : 1), quarters: [...(k.quarters || []), ...(f.quarters || []).filter(r => !kq.has(r.fy + 'Q' + r.q))], info: {...(f.info || {}), ...(k.info || {})}, projects: k.projects?.length ? k.projects : f.projects}; }
+  const d = ds('company_financials'); FH.stx[sym] = j || null;
   if (!d || !j?.rows?.length) return;
   const have = new Set(d.rows.map(r => r.symbol + '|' + r.fy)); const add = j.rows.filter(r => !have.has(sym + '|' + r.fy)).map(r => ({...r, symbol: sym, _m: true}));
   if (add.length) { d.rows.push(...add); sortRows(d); }
@@ -517,43 +524,56 @@ function adSites(idx) {
 
 /* ======================= ADMIN: Financials from Google Sheets ======================= */
 const AS = {meta: null, data: {}, open: null};
+/* the sector sheets send their figures to the live website (api/sheets, kept in its storage); the admin computer asks it through server.py */
+async function shApi(a, body) {
+  const key = labStoreGet('nih-lab-admin'); if (!key) throw new Error('Type the admin key (LAB_ADMIN_KEY) in the box above and press Save key.');
+  let r; try { r = await fetch('api/sheets?a=' + encodeURIComponent(a), {method: body ? 'POST' : 'GET', headers: {'Content-Type': 'application/json', 'X-Lab-Admin': key}, body: body ? JSON.stringify(body) : undefined}); }
+  catch (e) { throw new Error('No answer from the website.'); }
+  const j = await r.json().catch(() => ({ok: false, error: 'No answer from the website (is api/sheets.js pushed and the site redeployed?)'}));
+  if (!j.ok) throw new Error(r.status === 403 ? 'Wrong admin key: use the same LAB_ADMIN_KEY as in Vercel.' : j.error || 'Failed'); return j;
+}
 async function renderSheetsAdmin() {
-  const p = $('#p-afin'), local = Store.mode === 'server';
-  p.innerHTML = `<div class="card wide"><div class="chead"><div><h2>Financials from Google Sheets</h2><p class="sub">One Google Sheet per sector, one tab per company. Paste each sheet's link, read it, check the figures and the ratios, then approve. Approved companies are published with <code>push_to_github.py --market</code>.</p></div>
-      <div class="ctrls"><button class="btn small ghost" id="asTpl">Make templates</button><button class="btn small ghost" id="asRef">↻ Refresh</button></div></div>
-    ${local ? '' : '<p class="msg warn">This works on the admin computer (start-windows.bat).</p>'}<div class="msg" id="asMsg"></div><div id="asList"></div></div>
+  const p = $('#p-afin'), local = Store.mode === 'server', key = labStoreGet('nih-lab-admin');
+  p.innerHTML = `<div class="card wide"><div class="chead"><div><h2>Financials from Google Sheets</h2><p class="sub">One private Google Sheet per sector, one tab per company. Each sheet sends its figures to the website by itself (every day about 10 am, and with <b>NIH › Update now</b>). They wait here: check the figures and the ratios, then approve. Approved figures show on the company pages at once; no push is needed.</p></div>
+      <div class="ctrls">${local ? '<button class="btn small ghost" id="asTpl">Make templates</button>' : ''}<button class="btn small ghost" id="asRef">↻ Refresh</button></div></div>
+    <div class="form" style="grid-template-columns:1fr auto"><div class="f"><label for="asKey">Admin key (the LAB_ADMIN_KEY set in Vercel; kept in this browser only)</label><input id="asKey" type="password" value="${esc(key)}" autocomplete="off"></div><div class="f" style="align-self:end"><button class="btn small" id="asKeySave">Save key</button></div></div>
+    <div class="msg" id="asMsg"></div><div id="asMode"></div><div id="asList"></div></div>
     <div class="card wide" id="asView" hidden></div>
-    <div class="card wide"><h2>Automatic fill of the sheets</h2><p class="sub">Each sector sheet can fill itself every day with what the website already has (NEPSE EPS, book value, profit, paid-up capital, shares, dividends, and statements approved here). It fills only empty cells, never what you typed; filled cells turn light blue with a note. New periods get a column, newly listed companies get a tab.</p>
-      <ol class="sub" style="display:grid;gap:6px;padding-left:20px">
-      <li>Once, in Vercel: <b>Settings › Environment Variables</b> › add <code>SHEET_KEY</code> (a password of 12+ characters) › <b>Redeploy</b>.</li>
-      <li>In each sector Google Sheet: <b>Extensions › Apps Script</b>, delete what is there, paste the script (<a href="data/market/templates/NIH-sheets.gs" download>NIH-sheets.gs ⤓</a>, open it in Notepad and copy all), press <b>Save</b>, close the tab.</li>
-      <li>Reload the Google Sheet. A menu <b>NIH</b> appears: <b>NIH › Set up</b>, allow access when Google asks, paste the same <code>SHEET_KEY</code>.</li>
-      <li>It runs every day around 10 am, before the website reads the sheet at 12:00 (and <b>NIH › Update now</b> any time). The <b>Updates</b> tab shows what it filled. The website reads the sheet again at the next daily run; changes wait here for approval.</li></ol></div>
-    <div class="card wide"><h2>How to link a sheet</h2><ol class="sub" style="display:grid;gap:6px;padding-left:20px">
-      <li>Press <b>Make templates</b>, then <b>Template ⤓</b> for a sector (an Excel file with a tab for every listed company in it).</li>
-      <li>In Google Drive: <b>New › File upload</b>, choose the file; open it and choose <b>File › Save as Google Sheets</b>.</li>
-      <li>In the Google Sheet: <b>Share › General access › Anyone with the link › Viewer › Copy link</b>.</li>
-      <li>Paste the link in the sector's row here, press <b>Save links</b>, then <b>Read</b>.</li>
-      <li>Keep typing figures in the Google Sheet as reports come out. The 12:00 daily task reads every linked sheet again; changes wait here for approval.</li></ol></div>`;
-  $('#asRef').onclick = () => { AS.meta = null; renderSheetsAdmin(); };
-  if (!local) return;
-  $('#asTpl').onclick = async () => { msg('#asMsg', 'Making templates from the company list…'); try { const j = await apiReview('api/review/templates', {}); msg('#asMsg', `${j.templates.length} templates made (${j.templates.reduce((s, t) => s + t.companies, 0)} company tabs).`, 'ok'); AS.meta = null; renderSheetsAdmin(); } catch (e) { msg('#asMsg', e.message, 'err'); } };
-  try { AS.meta = await apiReview('api/review/sheets'); } catch (e) { msg('#asMsg', e.message, 'err'); return; }
+    <div class="card wide"><h2>Set up a sector sheet (once per sheet)</h2><ol class="sub" style="display:grid;gap:6px;padding-left:20px">
+      <li>Once, in Vercel › <b>Settings › Environment Variables</b>: <code>SHEET_KEY</code> (12+ characters) and <code>LAB_ADMIN_KEY</code>, with Upstash Redis connected (the research lab already uses it) › <b>Redeploy</b>.</li>
+      <li>${local ? '<b>Make templates</b>, then' : 'On the admin computer, <b>Make templates</b>, then'} <b>Template ⤓</b> for a sector. In Google Drive: <b>New › File upload</b>, open it, <b>File › Save as Google Sheets</b>.</li>
+      <li>Keep the sheet <b>private</b>: <b>Share › General access › Restricted</b>. Nobody needs a link; share it only with people who type figures (as Editor).</li>
+      <li>In the sheet: <b>Extensions › Apps Script</b>, delete what is there, paste <a href="data/market/templates/NIH-sheets.gs" download>NIH-sheets.gs ⤓</a>, <b>Save</b>, close the tab, reload the sheet.</li>
+      <li><b>NIH › Set up</b>, allow access, paste the <code>SHEET_KEY</code>. The key, the website and the sector are kept privately in the script: there is no Settings tab (an old one is removed by <b>NIH › Remove Settings tab and lock Updates</b>). Only the owner sees them, with <b>NIH › Show settings</b>.</li>
+      <li>Every day about 10 am the sheet fills its empty cells from the website (light blue, with a note) and sends everything here. <b>NIH › Update now</b> does it at once. The <b>Updates</b> tab in the sheet and the table above show each run.</li></ol></div>`;
+  $('#asRef').onclick = () => { AS.meta = null; AS.data = {}; renderSheetsAdmin(); };
+  $('#asKeySave').onclick = () => { labStoreSet('nih-lab-admin', $('#asKey').value.trim()); toast('Key saved in this browser'); AS.meta = null; renderSheetsAdmin(); };
+  if ($('#asTpl')) $('#asTpl').onclick = async () => { msg('#asMsg', 'Making templates from the company list…'); try { const j = await apiReview('api/review/templates', {}); msg('#asMsg', `${j.templates.length} templates made (${j.templates.reduce((s, t) => s + t.companies, 0)} company tabs).`, 'ok'); AS.tpl = null; renderSheetsAdmin(); } catch (e) { msg('#asMsg', e.message, 'err'); } };
+  if (!AS.tpl) AS.tpl = ((await srcJson('data/market/templates/index.json').catch(() => null)) || {}).templates || [];
+  if (!key) { msg('#asMsg', 'Type the admin key (the LAB_ADMIN_KEY you set in Vercel) and press Save key.', 'warn'); return; }
+  msg('#asMsg', 'Loading from the website…');
+  try { AS.meta = await shApi('list'); msg('#asMsg', ''); } catch (e) { msg('#asMsg', e.message, 'err'); return; }
+  approvalMode('#asMode', AS.meta.cfg, async c => { const j = await shApi('admin_cfg', c); AS.meta.cfg = j.cfg; }, 'figures sent by the sheets');
   asList();
 }
 function asList() {
-  const M = AS.meta, tp = Object.fromEntries((M.templates || []).map(t => [t.key, t]));
-  $('#asList').innerHTML = `<div class="tw"><table class="tbl"><thead><tr><th>Sector</th><th>Google Sheet link</th><th>Template</th><th>Last read</th><th class="num">Companies</th><th>Approved</th><th></th></tr></thead><tbody>
-    ${M.sectors.map(s => { const st = M.staged[s.key], ap = st ? Object.keys(st.approved || {}).length : 0;
-      return `<tr><td><b>${esc(s.name)}</b></td><td><input data-url="${s.key}" value="${esc(M.sheets[s.key] || '')}" placeholder="https://docs.google.com/spreadsheets/d/…" style="width:100%;min-width:260px"></td>
-        <td>${tp[s.key] ? `<a href="${esc(tp[s.key].file)}" download>Template ⤓</a> <span class="sub">(${tp[s.key].companies})</span>` : '<span class="sub">make templates</span>'}</td>
-        <td class="sub">${st ? esc(String(st.read).replace('T', ' ')) : '–'}${st?.problems?.length ? `<br><span class="neg">${st.problems.length} problem(s)</span>` : ''}</td><td class="num">${st ? st.companies.length : '–'}</td><td class="num">${st ? ap : '–'}</td>
-        <td style="white-space:nowrap"><button class="btn small" data-read="${s.key}">Read</button>${st ? ` <button class="btn small ghost" data-open="${s.key}">Review</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
-    <div class="actions"><button class="btn small" id="asSave">Save links</button></div>`;
-  $('#asSave').onclick = async () => { const sh = {}; $('#asList').querySelectorAll('[data-url]').forEach(i => sh[i.dataset.url] = i.value.trim()); try { AS.meta = await apiReview('api/review/sheets', {sheets: sh}); toast('Links saved'); asList(); } catch (e) { msg('#asMsg', e.message, 'err'); } };
-  $('#asList').querySelectorAll('[data-read]').forEach(b => b.onclick = async () => { const key = b.dataset.read, url = $(`[data-url="${key}"]`).value.trim(); b.disabled = true; msg('#asMsg', 'Reading the sheet…');
-    try { const j = await apiReview('api/review/sheet_read', {key, url}); AS.data[key] = j.data; msg('#asMsg', `${Object.keys(j.data.companies).length} companies read${j.data.problems.length ? ', problems: ' + j.data.problems.slice(0, 3).join('; ') : ''}.`, j.data.problems.length ? 'warn' : 'ok');
-      AS.meta = await apiReview('api/review/sheets'); asList(); asReview(key); } catch (e) { msg('#asMsg', e.message, 'err'); } b.disabled = false; });
+  const M = AS.meta, tp = Object.fromEntries((AS.tpl || []).map(t => [t.key, t]));
+  $('#asList').innerHTML = `<div class="tw"><table class="tbl"><thead><tr><th>Sector</th><th>Template</th><th>Last sent by the sheet</th><th class="num">Companies</th><th class="num">Approved</th><th class="num">Changed since approval</th><th></th></tr></thead><tbody>
+    ${M.sectors.map(s => { const st = M.staged[s.key], ap = st ? Object.keys(st.approved || {}).length : 0, waiting = st ? st.companies.length - ap : 0;
+      return `<tr><td><b>${esc(s.name)}</b></td>
+        <td>${tp[s.key] ? `<a href="${esc(tp[s.key].file)}" download>Template ⤓</a> <span class="sub">(${tp[s.key].companies})</span>` : '<span class="sub">–</span>'}</td>
+        <td class="sub">${st ? esc(String(st.read).replace('T', ' ')) + ' UTC' : 'nothing yet'}${st?.problems?.length ? `<br><span class="neg">${st.problems.length} problem(s)</span>` : ''}</td><td class="num">${st ? st.companies.length : '–'}</td>
+        <td class="num">${st ? ap : '–'}</td><td class="num">${st ? (st.changed ? `<span class="neg">${st.changed}</span>` : 0) : '–'}</td>
+        <td style="white-space:nowrap">${st ? `<button class="btn small${waiting ? '' : ' ghost'}" data-open="${s.key}">Review${waiting ? ` (${waiting})` : ''}</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
+    <h3 style="margin:18px 0 4px">Sheet settings and automatic fill</h3>
+    <p class="sub">Each sheet's settings (website, sector, key) are kept privately in its script, not in any tab. This is the status the script sends with each run. The key itself is never shown.</p>
+    <div class="tw"><table class="tbl"><thead><tr><th>Sector</th><th>Sector name in script</th><th>Key</th><th>Daily update</th><th>Last run (Nepal time)</th><th class="num">Cells filled</th><th>Status</th></tr></thead><tbody>
+    ${M.sectors.map(s => { const st = M.staged[s.key], a = st?.auto;
+      const bad = !st ? 'Not set up: Apps Script, then NIH › Set up' : !a ? 'Old script: paste the new NIH-sheets.gs' : a.Key && a.Key !== 'set' ? 'Key missing: NIH › Set up'
+        : a['Daily update'] === 'off' ? 'Daily update off: NIH › Set up' : +a.Errors ? `${a.Errors} error(s): see the Updates tab` : st.problems?.length ? st.problems[0] : '';
+      return `<tr><td><b>${esc(s.name)}</b></td><td>${a?.Sector ? esc(a.Sector) : '–'}</td><td>${a?.Key ? (a.Key === 'set' ? '<span class="pos">🔒 set (private)</span>' : '<span class="neg">missing</span>') : '–'}</td>
+        <td>${a?.['Daily update'] ? esc(a['Daily update']) : '–'}</td><td class="sub">${a?.When ? esc(String(a.When).replace('T', ' ')) : '–'}</td><td class="num">${a ? fmt(+a['Cells filled'] || 0, 0) : '–'}</td>
+        <td>${bad ? `<span class="${st ? 'neg' : 'sub'}">${esc(bad)}</span>` : '<span class="pos">OK</span>'}</td></tr>`; }).join('')}</tbody></table></div>`;
   $('#asList').querySelectorAll('[data-open]').forEach(b => b.onclick = () => asReview(b.dataset.open));
 }
 /* checks a filled company tab: the balance sheet balances, NII adds up, EPS agrees with NEPSE */
@@ -570,12 +590,12 @@ function asChecks(sym, periods, fam) {
 }
 async function asReview(key) {
   const box = $('#asView'); box.hidden = false; box.innerHTML = '<div class="empty">Loading…</div>';
-  const d = AS.data[key] || await srcJson(`data/market/sheets/${key}.json`).catch(() => null); if (!d) { box.innerHTML = '<div class="empty">Read the sheet first.</div>'; return; } AS.data[key] = d;
+  let d = AS.data[key]; if (!d) { try { d = (await shApi('get', {key})).data; } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; } } AS.data[key] = d;
   const sec = AS.meta.sectors.find(s => s.key === key), syms = Object.keys(d.companies).sort(), ap = d.approved || {};
   await Promise.all(syms.map(s => fhCompany(s).then(c => c || fhCompany(s, true))));
   const rows = syms.map(s => { const P = d.companies[s].periods, labs = Object.keys(P).sort(), ck = asChecks(s, P, sec.family), bad = ck.filter(c => !c[2]).length;
-    return {s, labs, ann: labs.filter(l => !/Q/.test(l)).length, q: labs.filter(l => /Q/.test(l)).length, items: Object.values(P).reduce((a, x) => a + Object.keys(x).length, 0), ck, bad, done: ap[s] === d.read}; });
-  box.innerHTML = `<div class="chead"><div><h2>Review · ${esc(sec.name)}</h2><p class="sub">Read ${esc(String(d.read).replace('T', ' '))} · ${syms.length} companies · ${(d.projects || []).length} projects. Checks: balance sheet balances, NII / gross profit add up, EPS within 10% of NEPSE.</p></div>
+    return {s, labs, ann: labs.filter(l => !/Q/.test(l)).length, q: labs.filter(l => /Q/.test(l)).length, items: Object.values(P).reduce((a, x) => a + Object.keys(x).length, 0), ck, bad, done: d.hash ? !!ap[s] && ap[s] === d.hash[s] : ap[s] === d.read}; });
+  box.innerHTML = `<div class="chead"><div><h2>Review · ${esc(sec.name)}</h2><p class="sub">Sent ${esc(String(d.read).replace('T', ' '))} UTC · ${syms.length} companies · ${(d.projects || []).length} projects. Checks: balance sheet balances, NII / gross profit add up, EPS within 10% of NEPSE.</p></div>
       <div class="ctrls"><button class="btn small" id="asApOk">Approve all that pass</button><button class="btn small ghost" id="asApAll">Approve all</button><button class="btn small ghost" id="asX">Close</button></div></div>
     ${d.problems?.length ? `<p class="msg warn">${d.problems.map(esc).join('<br>')}</p>` : ''}
     <div class="tw" style="max-height:460px;overflow:auto"><table class="tbl"><thead><tr><th>Symbol</th><th class="num">Annual</th><th class="num">Quarters</th><th class="num">Figures</th><th>Checks</th><th>Status</th><th></th></tr></thead><tbody>
@@ -584,7 +604,7 @@ async function asReview(key) {
       <td>${r.done ? '<span class="chip up">approved</span>' : ap[r.s] ? '<span class="chip nt">changed since approval</span>' : '<span class="chip nt">new</span>'}</td>
       <td style="white-space:nowrap"><button class="btn small ghost" data-see="${esc(r.s)}">See</button> <button class="btn small" data-ap="${esc(r.s)}">Approve</button></td></tr>`).join('')}</tbody></table></div><div id="asDet"></div>`;
   $('#asX').onclick = () => { box.hidden = true; };
-  const approve = async list => { if (!list.length) return toast('Nothing to approve'); try { const j = await apiReview('api/review/sheet_approve', {key, symbols: list}); toast(`${j.approved} approved. Publish with --market.`); FH.st = {}; FH.stx = {}; AS.data[key] = null; AS.meta = await apiReview('api/review/sheets'); asList(); asReview(key); } catch (e) { msg('#asMsg', e.message, 'err'); } };
+  const approve = async list => { if (!list.length) return toast('Nothing to approve'); try { const j = await shApi('approve', {key, symbols: list}); toast(`${j.approved} approved: on the company pages now`); FH.st = {}; FH.stx = {}; AS.data[key] = null; AS.meta = await shApi('list'); asList(); asReview(key); } catch (e) { msg('#asMsg', e.message, 'err'); } };
   $('#asApOk').onclick = () => approve(rows.filter(r => !r.bad && !r.done).map(r => r.s));
   $('#asApAll').onclick = () => approve(rows.filter(r => !r.done).map(r => r.s));
   box.querySelectorAll('[data-ap]').forEach(b => b.onclick = () => approve([b.dataset.ap]));

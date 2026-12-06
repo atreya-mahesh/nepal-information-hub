@@ -350,3 +350,22 @@ function renderAdminSettings() {
   $('#stBk').onclick = () => download('nepal-information-hub-backup-' + new Date().toISOString().slice(0, 10) + '.json', dbJson(Store.db), 'application/json');
   if (Store.mode === 'github') { wireGhSettings(); p.querySelectorAll('.card h2').forEach(h => { if (/^(Admin password|Publish website|Reset admin dashboard|AI assistant)/.test(h.textContent)) h.closest('.card').remove(); }); }
 }
+
+/* ---------- approval mode: approve automatically for a while, or approve by hand ----------
+   cfg = {auto_approve, until (ISO, UTC) or null}. save(cfg) stores it; the box redraws itself. */
+function apAutoOn(c) { return !!(c && c.auto_approve && (!c.until || Date.now() < Date.parse(c.until))); }
+function approvalMode(host, cfg, save, what) {
+  const box = typeof host === 'string' ? $(host) : host; if (!box) return;
+  const draw = c => {
+    const on = apAutoOn(c), ended = c && c.auto_approve && !on;
+    box.innerHTML = `<div class="apmode ${on ? 'on' : ''}"><div><b>${on ? '⚡ Automatic approval is ON' : '✋ Manual approval'}</b>
+      <div class="sub">${on ? `New ${esc(what)} are approved by themselves${c.until ? ' until <b>' + esc(new Date(c.until).toLocaleString('en-GB', {timeZone: 'Asia/Kathmandu', dateStyle: 'medium', timeStyle: 'short'})) + ' (Nepal time)</b>, then it goes back to manual' : ' until you turn it off'}.`
+        : `${ended ? 'The automatic period has ended. ' : ''}New ${esc(what)} wait here until you approve them.`}</div></div>
+      <div class="apctl"><select class="apdur" aria-label="How long"><option value="1">for 1 day</option><option value="3">for 3 days</option><option value="7" selected>for 1 week</option><option value="30">for 1 month</option><option value="0">until I turn it off</option></select>
+      <button class="btn small ${on ? 'ghost' : 'primary'} apauto">Auto approve</button><button class="btn small ${on ? 'primary' : 'ghost'} apman">Approve manually</button></div></div>`;
+    box.querySelector('.apauto').onclick = async () => { const d = +box.querySelector('.apdur').value, n = {auto_approve: true, until: d ? new Date(Date.now() + d * 864e5).toISOString() : null};
+      try { await save(n); draw(n); toast('Automatic approval on'); } catch (e) { toast(e.message); } };
+    box.querySelector('.apman').onclick = async () => { const n = {auto_approve: false, until: null}; try { await save(n); draw(n); toast('Manual approval'); } catch (e) { toast(e.message); } };
+  };
+  draw(cfg || {auto_approve: false});
+}

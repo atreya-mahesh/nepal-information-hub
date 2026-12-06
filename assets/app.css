@@ -215,6 +215,7 @@ code{font-family:var(--mono);font-size:12px}
 .msgb.u{justify-self:end;background:var(--accent-soft);border:1px solid var(--line)}
 .msgb.a{justify-self:start;background:var(--panel-2);border:1px solid var(--line)}
 .msgb a{color:var(--accent)}
+.chatgo{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;white-space:normal}.chatgo .btn{text-align:left}
 .chatin{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
 .chatin textarea{flex:1;font:inherit;resize:none;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--panel-2);color:var(--ink)}
 .gauge-wrap{display:grid;place-items:center}
@@ -545,3 +546,6 @@ body.solo header.top,body.solo nav.tabs,body.solo #labNav,body.solo .chatfab,bod
 .fh-cta-txt>span:last-child{color:var(--ink-2);font-size:14px;max-width:620px}
 .fh-cta-btn{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700;font-size:15px;padding:11px 26px;border-radius:999px}
 .fh-cta-btn:hover{filter:brightness(1.08)}
+.apmode{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-left:4px solid var(--muted,#888);border-radius:10px;padding:10px 14px;margin:10px 0;background:var(--panel-2)}
+.apmode.on{border-left-color:var(--good,#16a34a)}
+.apctl{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
