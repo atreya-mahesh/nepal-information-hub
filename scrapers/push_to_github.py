@@ -98,6 +98,19 @@ def market_files(repo, months_back):
     fp = os.path.join(DATA, 'market', 'fundamentals.json')
     if os.path.exists(fp):
         out['data/market/fundamentals.json'] = open(fp, 'rb').read()
+    for sub, ext in (('statements', '.json'), ('docs/uploads', '.pdf')):   # reviewed statements and uploaded (actuarial) reports
+        d_ = os.path.join(DATA, 'market', *sub.split('/'))
+        for f in sorted(os.listdir(d_)) if os.path.isdir(d_) else []:
+            if f.endswith(ext) and os.path.getsize(os.path.join(d_, f)) < 38 * 1024 * 1024:
+                out[f'data/market/{sub}/{f}'] = open(os.path.join(d_, f), 'rb').read()
+    pj = os.path.join(DATA, 'market', 'docs', 'public.json')
+    if os.path.exists(pj):
+        out['data/market/docs/public.json'] = open(pj, 'rb').read()
+    cdir = os.path.join(DATA, 'market', 'company')      # one file per company (report PDFs stay on this computer)
+    if os.path.isdir(cdir):
+        for f in sorted(os.listdir(cdir)):
+            if f.endswith('.json'):
+                out['data/market/company/' + f] = open(os.path.join(cdir, f), 'rb').read()
     cp = os.path.join(DATA, 'market', 'companies.json')
     if os.path.exists(cp):
         out['data/market/companies.json'] = open(cp, 'rb').read()
