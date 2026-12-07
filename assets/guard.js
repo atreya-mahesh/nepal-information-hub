@@ -5,7 +5,8 @@
    Turned off once the administrator has signed in (nihGuardOff, called by app.js). */
 (function () {
   'use strict';
-  var on = true, shown = false, cover = null, timer = null;
+  /* the admin computer (localhost) keeps the developer tools, so problems there can be looked into */
+  var on = !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && location.protocol !== 'file:', shown = false, cover = null, timer = null;
   var isText = function (el) { return el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)); };
   document.addEventListener('contextmenu', function (e) { if (on && !isText(e.target)) e.preventDefault(); }, true);
   document.addEventListener('keydown', function (e) {
@@ -34,6 +35,6 @@
     (function () {}).constructor('debugger')();
     show(performance.now() - t > 120);
   }
-  timer = setInterval(check, 1000);
+  if (on) timer = setInterval(check, 1000);
   window.nihGuardOff = function () { on = false; clearInterval(timer); show(false); };
 })();

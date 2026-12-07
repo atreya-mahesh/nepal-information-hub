@@ -1158,7 +1158,7 @@ function drawCmpPP() {
 }
 
 /* ============================== STOCK MARKET ============================== */
-const Stk = {sym: '', fy: ''};
+const Stk = {sym: '', fy: '', wMore: false, wPage: 1, hm: 't', hmSec: ''};
 function renderStock(host) {
   const p = host || $('#stockBody') || $('#p-stock'), nd = {rows: nepseDaily()}, sa = ds('stock_annual'), sp = ds('stock_ohlc');
   const a1 = last(sa.rows), a0 = sa.rows[sa.rows.length - 2], l = last(nd.rows), l0 = nd.rows[nd.rows.length - 2];
@@ -1198,7 +1198,7 @@ function renderStock(host) {
         <div class="f"><label for="qs_vol">Volume</label><input id="qs_vol" inputmode="decimal"></div>
       </form>
       <div class="actions"><button class="btn primary" id="qsGo">Save price</button><span id="qsMsg"></span></div>
-      <div class="tbl"><table id="tWatch"></table></div>
+      <div class="tbl"><table id="tWatch"></table></div><div id="wPager"></div>
     </div>
     <div class="card">
       <div class="chead"><div><h2>Sector indices</h2><p class="sub" id="secIdxSub"></p></div>
@@ -1215,6 +1215,13 @@ function renderStock(host) {
       <h2>Market capitalisation by sector</h2><p class="sub" id="mcapSub"></p>
       <div class="cv tall"><canvas id="cMcap"></canvas></div>
       <p class="src">NRB Table 65.</p>
+    </div>
+    <div class="card">
+      <div class="chead"><div><h2>Market heat map</h2><p class="sub" id="hmSub"></p></div>
+      <select id="hmSec" aria-label="Sector"><option value="">All sectors</option></select></div>
+      <div class="seg" id="hmBy" style="margin-bottom:8px"><button data-v="v" aria-pressed="${Stk.hm === 'v' ? 'true' : 'false'}">Volume</button><button data-v="t" aria-pressed="${Stk.hm === 't' ? 'true' : 'false'}">Turnover</button><button data-v="up" aria-pressed="${Stk.hm === 'up' ? 'true' : 'false'}">Increase in price</button><button data-v="down" aria-pressed="${Stk.hm === 'down' ? 'true' : 'false'}">Decrease in price</button></div>
+      <div class="heatmap" id="hmBox"></div>
+      <p class="src">NEPSE daily prices. Box size = the measure chosen; colour = change in price that day (green up, red down). Click a box to open the company.</p>
     </div>
     <div class="card wide">
       <h2>Market indicators, mid-July</h2>
@@ -1246,7 +1253,9 @@ function renderStock(host) {
   if ($('#symSel')) $('#symSel').onchange = e => { Stk.sym = e.target.value; drawSym(); };
   $('#stkFy').onchange = e => { Stk.fy = e.target.value; drawSecIdx(); drawTurn(); };
   $('#issType').onchange = () => drawIss();
-  drawSym(); drawSecIdx(); drawTurn(); drawMcap(); drawStkAnnual(); drawIss();
+  const hb = seg('#hmBy', () => { Stk.hm = hb(); drawHeat(); });
+  $('#hmSec').onchange = e => { Stk.hmSec = e.target.value; drawHeat(); };
+  drawSym(); drawSecIdx(); drawTurn(); drawMcap(); drawHeat(); drawStkAnnual(); drawIss();
 }
 async function quickSave(id, map, msgSel, req, tweak) {
   const d = ds(id), row = {}; let err = '';
@@ -1287,9 +1296,55 @@ function drawSym() {
   const t = T(), sp = ds('stock_ohlc'), rs = sp.rows.filter(r => r.symbol === Stk.sym && isNum(r.close)).slice(-250);
   if (rs.length < 1) emptyChart('cSym', 'No prices yet. Enter a date, symbol and closing price below.');
   else { clearEmpty('cSym'); mk('cSym', {type: 'line', data: {labels: rs.map(r => r.date), datasets: [line(Stk.sym + ' close', rs.map(r => r.close), t.s[1], {pointRadius: rs.length < 40 ? 3 : 0})]}, options: {plugins: {legend: {display: false}, tooltip: tip(' Rs', 2)}, scales: {x: xCat(6)}}}); }
-  const syms = uniq(sp.rows.map(r => r.symbol));
-  $('#tWatch').innerHTML = syms.length ? `<thead><tr><th>Symbol</th><th>Latest date</th><th>Close</th><th>Change</th><th>Days</th></tr></thead><tbody>` + syms.map(s => { const r = sp.rows.filter(x => x.symbol === s && isNum(x.close)), a = last(r), b = r[r.length - 2]; const c = pct(a?.close, b?.close);
-    return `<tr><td>${esc(s)}</td><td>${esc(a?.date || '')}</td><td class="num">${fmt(a?.close, 2)}</td><td class="num ${c < 0 ? 'neg' : 'pos'}">${isNum(c) ? (c > 0 ? '+' : '') + fmt(c, 2) + '%' : '–'}</td><td class="num">${r.length}</td></tr>`; }).join('') + '</tbody>' : '';
+  /* the latest two closes of every symbol in one pass; 6 rows, or 10 a page after "View more" */
+  const by = new Map(); sp.rows.forEach(r => { if (!isNum(r.close)) return; const o = by.get(r.symbol) || {n: 0}; o.n++; o.b = o.a; o.a = r; by.set(r.symbol, o); });
+  const all = [...by.entries()].sort((x, y) => x[0] === 'NEPSE' ? -1 : y[0] === 'NEPSE' ? 1 : x[0].localeCompare(y[0])), per = Stk.wMore ? 10 : 6, pages = Math.max(1, Math.ceil(all.length / per));
+  Stk.wPage = Math.min(Math.max(1, Stk.wPage), pages); const list = Stk.wMore ? all.slice((Stk.wPage - 1) * per, Stk.wPage * per) : all.slice(0, per);
+  $('#tWatch').innerHTML = all.length ? `<thead><tr><th>Symbol</th><th>Latest date</th><th>Close</th><th>Change</th><th>Days</th></tr></thead><tbody>` + list.map(([s, o]) => { const c = pct(o.a?.close, o.b?.close);
+    return `<tr class="click${s === Stk.sym ? ' sel' : ''}" data-sym="${esc(s)}"><td>${esc(s)}</td><td>${esc(o.a?.date || '')}</td><td class="num">${fmt(o.a?.close, 2)}</td><td class="num ${c < 0 ? 'neg' : 'pos'}">${isNum(c) ? (c > 0 ? '+' : '') + fmt(c, 2) + '%' : '–'}</td><td class="num">${o.n}</td></tr>`; }).join('') + '</tbody>' : '';
+  $('#tWatch').querySelectorAll('tr[data-sym]').forEach(tr => tr.onclick = () => { Stk.sym = tr.dataset.sym; if ($('#symSel')) $('#symSel').value = Stk.sym; drawSym(); });
+  const pg = $('#wPager'); if (!pg) return;
+  if (all.length <= 6) { pg.innerHTML = ''; return; }
+  if (!Stk.wMore) { pg.innerHTML = `<div class="pager"><button class="btn small" id="wMore">View more (${all.length} companies)</button></div>`; $('#wMore').onclick = () => { Stk.wMore = true; Stk.wPage = 1; drawSym(); }; return; }
+  const cur = Stk.wPage, nums = [...new Set([1, 2, cur - 1, cur, cur + 1, pages - 1, pages])].filter(x => x >= 1 && x <= pages).sort((a, b) => a - b);
+  let html = `<button class="btn small ghost" data-pg="${cur - 1}" ${cur === 1 ? 'disabled' : ''}>« Previous</button>`, prev = 0;
+  nums.forEach(x => { if (x - prev > 1) html += '<span class="sub">…</span>'; html += `<button class="btn small ${x === cur ? 'primary' : 'ghost'}" data-pg="${x}" ${x === cur ? 'aria-current="page"' : ''}>${x}</button>`; prev = x; });
+  html += `<button class="btn small ghost" data-pg="${cur + 1}" ${cur === pages ? 'disabled' : ''}>Next »</button><button class="btn small ghost" id="wLess">Show less</button>`;
+  pg.innerHTML = `<div class="pager">${html}</div>`;
+  pg.querySelectorAll('[data-pg]').forEach(b => b.onclick = () => { Stk.wPage = +b.dataset.pg; drawSym(); });
+  $('#wLess').onclick = () => { Stk.wMore = false; Stk.wPage = 1; drawSym(); };
+}
+/* heat map of the latest trading day: box size = volume, turnover or size of the move; colour = % change */
+function drawHeat() {
+  const box = $('#hmBox'); if (!box) return;
+  const px = typeof mktLast === 'function' ? mktLast() : new Map(), F = new Map(); (ds('stock_fundamentals')?.rows || []).forEach(r => { if (r.sector) F.set(r.symbol, r.sector); });
+  const IDX = /^(NEPSE|SENSITIVE|FLOAT|SENFLOAT|BANKING|DEVBANK|FINANCE|HOTELS|HYDROPOWER|INVESTMENT|LIFEINSU|MANUFACTURE|MICROFINANCE|NONLIFEINSU|OTHERS|TRADING|MUTUAL)$/;
+  let date = ''; px.forEach(p => { if (p.date > date) date = p.date; });
+  let items = [...px.entries()].filter(([s, p]) => !IDX.test(s) && p.date === date && isNum(p.c)).map(([s, p]) => ({s, sec: F.get(s) || 'Other', c: p.c, pct: isNum(p.pct) ? p.pct : isNum(p.pc) && p.pc ? (p.c / p.pc - 1) * 100 : 0, v: p.v || 0, t: p.t || (p.v || 0) * p.c}));
+  const secs = uniq(items.map(i => i.sec)).sort(), sel = $('#hmSec');
+  if (sel && sel.options.length !== secs.length + 1) { sel.innerHTML = '<option value="">All sectors</option>' + secs.map(x => `<option ${x === Stk.hmSec ? 'selected' : ''}>${esc(x)}</option>`).join(''); }
+  if (Stk.hmSec) items = items.filter(i => i.sec === Stk.hmSec);
+  const by = Stk.hm, val = i => by === 'v' ? i.v : by === 't' ? i.t : by === 'up' ? (i.pct > 0 ? i.pct : 0) : (i.pct < 0 ? -i.pct : 0);
+  items = items.filter(i => val(i) > 0).sort((a, b) => val(b) - val(a)).slice(0, 60);
+  const lbl = {v: 'volume', t: 'turnover', up: 'price increase', down: 'price decrease'}[by];
+  $('#hmSub').textContent = date ? `${date} · top ${items.length} by ${lbl}${Stk.hmSec ? ' · ' + Stk.hmSec : ''}` : '';
+  if (!items.length) { box.innerHTML = `<div class="empty">${date ? 'No company matches on ' + date + '.' : 'No daily prices yet.'}</div>`; return; }
+  /* squarified treemap */
+  const W = 1000, H = 600, total = items.reduce((s, i) => s + val(i), 0), rects = [];
+  const area = items.map(i => val(i) / total * W * H);
+  const worst = (row, w) => { const s = row.reduce((a, b) => a + b, 0), mx = Math.max(...row), mn = Math.min(...row); return Math.max(w * w * mx / (s * s), s * s / (w * w * mn)); };
+  let x = 0, y = 0, w = W, h = H, i = 0;
+  while (i < area.length) { const side = Math.min(w, h); let row = [area[i]], j = i + 1;
+    while (j < area.length && worst(row.concat(area[j]), side) <= worst(row, side)) { row.push(area[j]); j++; }
+    const s = row.reduce((a, b) => a + b, 0);
+    if (w >= h) { const cw = s / h; let yy = y; row.forEach((a, k) => { const ch = a / cw; rects.push([x, yy, cw, ch, i + k]); yy += ch; }); x += cw; w -= cw; }
+    else { const ch = s / w; let xx = x; row.forEach((a, k) => { const cw = a / ch; rects.push([xx, y, cw, ch, i + k]); xx += cw; }); y += ch; h -= ch; }
+    i = j; }
+  const col = p => { const a = Math.min(1, Math.abs(p) / 5); return p > 0.05 ? `rgba(22,163,74,${0.25 + 0.75 * a})` : p < -0.05 ? `rgba(220,38,38,${0.25 + 0.75 * a})` : 'rgba(120,120,120,.35)'; };
+  const fv = i => by === 'v' ? fmt(i.v, 0) + ' shares' : by === 't' ? 'Rs ' + fmtBig(i.t) : (i.pct > 0 ? '+' : '') + fmt(i.pct, 2) + '%';
+  box.innerHTML = rects.map(([rx, ry, rw, rh, k]) => { const it = items[k], big = rw > 95 && rh > 60, mid = rw > 55 && rh > 30;
+    return `<button class="hm" data-s="${esc(it.s)}" style="left:${rx / W * 100}%;top:${ry / H * 100}%;width:${rw / W * 100}%;height:${rh / H * 100}%;background:${col(it.pct)}" title="${esc(it.s)} · ${esc(it.sec)}\nRs ${fmt(it.c, 2)} (${it.pct > 0 ? '+' : ''}${fmt(it.pct, 2)}%)\nVolume ${fmt(it.v, 0)} · Turnover Rs ${fmtBig(it.t)}">${mid ? `<b>${esc(it.s)}</b>` : ''}${big ? `<span>${it.pct > 0 ? '+' : ''}${fmt(it.pct, 2)}%</span><span class="hmv">${esc(fv(it))}</span>` : ''}</button>`; }).join('');
+  box.querySelectorAll('.hm').forEach(b => b.onclick = () => { if (typeof FH !== 'undefined') { FH.sym = b.dataset.s; FH.view = 'co'; } if (typeof StkHub !== 'undefined') StkHub.sub = 'fa'; show('stk-fa'); });
 }
 function drawSecIdx() {
   const t = T(), d = ds('stock_sector_index'), fys = uniq(d.rows.map(r => r.fy)), y = Stk.fy, py = fys[fys.indexOf(y) - 1];
