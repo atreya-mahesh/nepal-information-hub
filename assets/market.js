@@ -183,7 +183,20 @@ function renderMarketHub() {
   renderMarketDaily($('#mhDay')); renderStock($('#mhLong'));
 }
 /* ---------- user page: Stock market › Today's market ---------- */
-const TM = {date: null, q: '', sort: 't', dir: -1};
+const TM = {date: null, q: '', sort: 't', dir: -1, more: false, page: 1};
+/* 6 rows, then "View more" gives 10 a page with « Previous 1 2 … n Next » (st = {more, page}) */
+function pageSlice(list, st) { const per = st.more ? 10 : 6, pages = Math.max(1, Math.ceil(list.length / per)); st.page = Math.min(Math.max(1, st.page || 1), pages); return st.more ? list.slice((st.page - 1) * per, st.page * per) : list.slice(0, per); }
+function pagerUi(host, n, st, redraw, what) {
+  if (!host) return; if (n <= 6) { host.innerHTML = ''; return; }
+  if (!st.more) { host.innerHTML = `<div class="pager"><button class="btn small" data-more>View more (${n} ${what || 'rows'})</button></div>`; host.querySelector('[data-more]').onclick = () => { st.more = true; st.page = 1; redraw(); }; return; }
+  const pages = Math.ceil(n / 10), cur = st.page, nums = [...new Set([1, 2, cur - 1, cur, cur + 1, pages - 1, pages])].filter(x => x >= 1 && x <= pages).sort((a, b) => a - b);
+  let h = `<button class="btn small ghost" data-pg="${cur - 1}" ${cur === 1 ? 'disabled' : ''}>« Previous</button>`, prev = 0;
+  nums.forEach(x => { if (x - prev > 1) h += '<span class="sub">…</span>'; h += `<button class="btn small ${x === cur ? 'primary' : 'ghost'}" data-pg="${x}" ${x === cur ? 'aria-current="page"' : ''}>${x}</button>`; prev = x; });
+  h += `<button class="btn small ghost" data-pg="${cur + 1}" ${cur === pages ? 'disabled' : ''}>Next »</button><button class="btn small ghost" data-less>Show less</button>`;
+  host.innerHTML = `<div class="pager">${h}<span class="sub">${(cur - 1) * 10 + 1}–${Math.min(n, cur * 10)} of ${n}</span></div>`;
+  host.querySelectorAll('[data-pg]').forEach(b => b.onclick = () => { st.page = +b.dataset.pg; redraw(); });
+  host.querySelector('[data-less]').onclick = () => { st.more = false; st.page = 1; redraw(); };
+}
 function renderMarketDaily(host) {
   const b = host || $('#stockBody'), dates = mktDates();
   if (!dates.length) { b.innerHTML = `<div class="card wide"><h2>Latest trading day</h2><div class="empty">No daily price files published yet.${IS_ADMIN ? '' : ' They are uploaded from the admin dashboard (Data › Stock market daily data).'}</div></div>`; return; }
@@ -198,14 +211,15 @@ function renderMarketDaily(host) {
     <div class="grid2">${mini('Top gainers', top('pct', -1), [['Close', 'c'], ['Change', 'pct'], ['Turnover', 't']])}${mini('Top losers', top('pct', 1), [['Close', 'c'], ['Change', 'pct'], ['Turnover', 't']])}${mini('Turnover leaders', top('t', -1), [['Close', 'c'], ['Change', 'pct'], ['Turnover', 't']])}${mini('Most traded (shares)', top('v', -1), [['Close', 'c'], ['Change', 'pct'], ['Volume', 'v']])}</div>
     <div class="grid2"><div class="card"><h2>Market breadth</h2><p class="sub">Advancing minus declining symbols, last ${breadth.length} trading days</p><div class="cv"><canvas id="tmBr"></canvas></div></div><div class="card"><h2>Total turnover</h2><p class="sub">Rs crore per trading day</p><div class="cv"><canvas id="tmTv"></canvas></div></div></div>
     ${hi.length || lo.length ? `<div class="grid2">${mini('At 52-week high', hi.slice(0, 15), [['High', 'h'], ['52-wk high', 'hi52'], ['Change', 'pct']])}${mini('At 52-week low', lo.slice(0, 15), [['Low', 'l'], ['52-wk low', 'lo52'], ['Change', 'pct']])}</div>` : ''}
-    <div class="card wide"><div class="chead"><h2>All prices</h2><div class="ctrls"><input type="search" id="tmQ" placeholder="Filter symbol" value="${esc(TM.q)}" aria-label="Filter symbols"></div></div><div class="tbl scroll" style="max-height:620px" id="tmTbl"></div><p class="src">Click a column heading to sort; click a symbol for its chart. Change % from the file (Diff %) or Close vs previous close.</p></div>`;
+    <div class="card wide"><div class="chead"><h2>All prices</h2><div class="ctrls"><input type="search" id="tmQ" placeholder="Filter symbol" value="${esc(TM.q)}" aria-label="Filter symbols"></div></div><div class="tbl" id="tmTbl"></div><div id="tmPager"></div><p class="src">Click a column heading to sort; click a symbol for its chart. Change % from the file (Diff %) or Close vs previous close.</p></div>`;
   const cols = [['sym', 'Symbol'], ['o', 'Open'], ['h', 'High'], ['l', 'Low'], ['c', 'Close'], ['pct', 'Change %'], ['vw', 'VWAP'], ['v', 'Volume'], ['t', 'Turnover'], ['tr', 'Trans.'], ['pc', 'Prev. close'], ['hi52', '52-wk high'], ['lo52', '52-wk low'], ['a120', '120-day avg'], ['a180', '180-day avg']];
-  const drawT = () => { const q = TM.q.toUpperCase(), rs = rows.filter(r => !q || r.sym.includes(q)).sort((a, c) => TM.sort === 'sym' ? TM.dir * a.sym.localeCompare(c.sym) : TM.dir * ((a[TM.sort] ?? -Infinity) - (c[TM.sort] ?? -Infinity)));
+  const drawT = () => { const q = TM.q.toUpperCase(), all = rows.filter(r => !q || r.sym.includes(q)).sort((a, c) => TM.sort === 'sym' ? TM.dir * a.sym.localeCompare(c.sym) : TM.dir * ((a[TM.sort] ?? -Infinity) - (c[TM.sort] ?? -Infinity)));
+    const rs = pageSlice(all, TM);
     $('#tmTbl').innerHTML = `<table><thead><tr>${cols.map(([k, l], i) => `<th class="sortable ${i ? '' : 'txt'}" data-k="${k}">${l}${TM.sort === k ? (TM.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead><tbody>${rs.map(r => `<tr>${cols.map(([k], i) => i ? `<td class="num ${k === 'pct' && r.pct < 0 ? 'neg' : ''}">${k === 'pct' ? (isNum(r.pct) ? fmt(r.pct, 2) : '–') : ['v', 't', 'tr'].includes(k) ? fmt(r[k], 0) : fmtAuto(r[k])}</td>` : `<td class="txt"><a href="#" data-sym="${esc(r.sym)}">${esc(r.sym)}</a></td>`).join('')}</tr>`).join('')}</tbody></table>`;
-    $('#tmTbl').querySelectorAll('th.sortable').forEach(th => th.onclick = () => { if (TM.sort === th.dataset.k) TM.dir *= -1; else { TM.sort = th.dataset.k; TM.dir = th.dataset.k === 'sym' ? 1 : -1; } drawT(); }); wireSyms($('#tmTbl')); };
+    $('#tmTbl').querySelectorAll('th.sortable').forEach(th => th.onclick = () => { if (TM.sort === th.dataset.k) TM.dir *= -1; else { TM.sort = th.dataset.k; TM.dir = th.dataset.k === 'sym' ? 1 : -1; } TM.page = 1; drawT(); }); wireSyms($('#tmTbl')); pagerUi($('#tmPager'), all.length, TM, drawT, 'companies'); };
   const wireSyms = root => root.querySelectorAll('[data-sym]').forEach(a => a.onclick = e => { e.preventDefault(); openChart(a.dataset.sym); });
   drawT(); wireSyms(b);
-  $('#tmQ').oninput = e => { TM.q = e.target.value; drawT(); };
+  $('#tmQ').oninput = e => { TM.q = e.target.value; TM.page = 1; drawT(); };
   $('#tmDate').onchange = e => { TM.date = e.target.value; renderMarketDaily(b); };
   $('#tmCsv').onclick = () => download(`prices-${TM.date}.csv`, [cols.map(c => c[1]).join(','), ...rows.map(r => cols.map(([k]) => r[k] ?? '').join(','))].join('\n'), 'text/csv');
   mk('tmBr', {type: 'bar', data: {labels: breadth.map(x => x.d), datasets: [{label: 'Advances − declines', data: breadth.map(x => x.a - x.dn), backgroundColor: breadth.map(x => x.a >= x.dn ? t.good : t.crit)}]}, options: {plugins: {legend: {display: false}}, scales: {x: {ticks: {maxTicksLimit: 8}}, y: {}}}});
