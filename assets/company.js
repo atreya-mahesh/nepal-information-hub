@@ -368,9 +368,10 @@ function fhDetailed(host, v) {
     SV.projects = (sx.projects || []).map((p, i) => ({key: 'g' + i, name: p.Project || `Project ${i + 1}`, mw: n(p.MW) || 0, river: p.River || '', basin: p['River basin'] || '', district: p.District || '', lat: n(p.Latitude), lon: n(p.Longitude), status: p.Status || 'Operating',
       cod: n(p['COD year (AD)']), end: n(p['Licence end year (AD)']), e: n(p['Design energy GWh']), dry: n(p['Dry-season energy %']), cost: n(p['Project cost Rs mn']), own: n(p['Ownership %']) ?? 100, src: 'sheet'}));
     SV.projSym = sym; }
-  const sec = {bankA: 'cbank', bankB: 'dbank', bankC: 'finance', mfi: 'mfi', life: 'life', nonlife: 'nonlife', hydro: 'hydro', mfg: 'mfg', trading: 'trading'}[v.kind] || 'general';
+  const reins = /^(NRIC|HRL)$/.test(sym) || /reinsur/i.test(FH.co[sym]?.name || '');
+  const sec = reins ? 'reins' : {bankA: 'cbank', bankB: 'dbank', bankC: 'finance', mfi: 'mfi', life: 'life', nonlife: 'nonlife', hydro: 'hydro', mfg: 'mfg', trading: 'trading'}[v.kind] || 'general';
   host.innerHTML = ''; const box = document.createElement('div'); box.style.cssText = 'display:grid;gap:18px'; host.appendChild(box);
-  try { if (sec === 'general') valGeneral(box); else if (sec === 'hydro') svHydro(box, sym); else if (BK_CLASS[sec]) svBank(box, sec, sym); else if (sec === 'nonlife') svNonlife(box, sym); else if (sec === 'life') svLife(box, sym); else svCorp(box, sec, sym); }
+  try { if (sec === 'general') valGeneral(box); else if (sec === 'hydro') svHydro(box, sym); else if (BK_CLASS[sec]) svBank(box, sec, sym); else if (sec === 'nonlife' || sec === 'reins') svNonlife(box, sym, sec === 'reins'); else if (sec === 'life') svLife(box, sym); else svCorp(box, sec, sym); }
   catch (e) { box.innerHTML = `<div class="empty">The detailed model could not start: ${esc(e.message)}</div>`; }
 }
 
