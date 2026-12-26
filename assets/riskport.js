@@ -1,5 +1,6 @@
 /* Stock market › Risk & Portfolio.
    3. Future simulation: geometric Brownian motion fitted to each stock / portfolio, fan chart, VaR, chance of loss and of a target.
+   4. Statistical factors (PCA): the hidden directions behind the co-movement, named by what they track, signal kept and noise dropped.
    1. Risk-adjusted ranking: for a handful of tickers, daily returns from the NEPSE closes → annualised return and volatility,
       Sharpe, Sortino, Calmar, maximum drawdown and how long it took to recover, ranked side by side (no eyeballing equity curves:
       a smoother path with a lower return often wins over the long run).
@@ -8,7 +9,7 @@
       (in the cloud, and exactly by the optimiser in fin-core.js).
    All on the dates every chosen ticker traded, NEPSE year = 240 sessions. Uses priceSeries (stock.js), FIN (fin-core.js). */
 'use strict';
-const RP2 = {syms: null, per: 240, rf: null, n: 5000, maxW: 1, rank: 'sharpe', res: null, g: {subj: 0, H: 240, paths: 2000, amt: 100000, tgt: 20}};
+const RP2 = {syms: null, per: 240, rf: null, n: 5000, maxW: 1, rank: 'sharpe', res: null, pk: null, g: {subj: 0, H: 240, paths: 2000, amt: 100000, tgt: 20}};
 const RP2_PER = [[120, '6 months'], [240, '1 year'], [720, '3 years'], [1200, '5 years'], [0, 'All']];
 const RP2_COLS = [['cagr', 'Annual return', 'p'], ['vol', 'Volatility', 'p'], ['sharpe', 'Sharpe', 'n'], ['sortino', 'Sortino', 'n'], ['calmar', 'Calmar', 'n'], ['mdd', 'Max drawdown', 'p'], ['rec', 'Recovery (days)', 'd'], ['dddur', 'Longest drawdown (days)', 'd'], ['pos', 'Up days', 'p'], ['worst', 'Worst day', 'p']];
 const RP2_LOWBAD = {vol: 1, dddur: 1, rec: 1};   // smaller is better
@@ -48,7 +49,7 @@ function rp2Cloud(mu, C, rf, N, maxW) {   // random long-only weights (uniform o
 function renderRiskPort() {
   const host = $('#stockBody'); if (!host) return; if (!RP2.syms) RP2.syms = rp2Defaults(); if (RP2.rf == null) RP2.rf = typeof sqRf === 'function' ? sqRf() : 3;
   const all = symbols().filter(s => !RP2_IDX.test(s)), secs = (() => { const m = new Map(); (ds('stock_fundamentals')?.rows || []).forEach(r => { if (r.sector) m.set(r.symbol, r.sector); }); return m; })();
-  host.innerHTML = `<div class="card wide"><div class="chead"><div><h2>Risk &amp; Portfolio</h2><p class="sub">Pick 2 to 20 stocks: they are ranked by risk-adjusted return, then thousands of random portfolios of them are drawn to find the efficient frontier and the maximum-Sharpe mix. Daily NEPSE closes on the days every chosen stock traded; a year is 240 sessions. Past returns do not predict future ones.</p></div>
+  host.innerHTML = `<div class="card wide"><div class="chead"><div><h2>Risk &amp; Portfolio</h2><p class="sub">Pick 2 to 50 stocks: they are ranked by risk-adjusted return, then thousands of random portfolios of them are drawn to find the efficient frontier and the maximum-Sharpe mix. Daily NEPSE closes on the days every chosen stock traded; a year is 240 sessions. Past returns do not predict future ones.</p></div>
     <div class="ctrls"><button class="btn small ghost" id="rpXls">Excel ⤓</button></div></div>
     <div class="form" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
       <label>Add a stock<input id="rpAdd" list="rpAll" placeholder="Type a symbol, Enter"></label><datalist id="rpAll">${all.map(s => `<option value="${esc(s)}">`).join('')}</datalist>
@@ -62,7 +63,7 @@ function renderRiskPort() {
   <div id="rpOut" style="display:grid;gap:18px"></div>`;
   const chips = () => { $('#rpChips').innerHTML = RP2.syms.map(s => `<span class="pill">${esc(s)} <button class="btn small ghost" data-rm="${esc(s)}" style="padding:0 4px" aria-label="Remove ${esc(s)}">✕</button></span>`).join('') || '<span class="sub">No stocks chosen.</span>';
     $('#rpChips').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { RP2.syms = RP2.syms.filter(x => x !== b.dataset.rm); chips(); }); };
-  const add = s => { s = String(s || '').toUpperCase().trim(); if (!s) return; if (!all.includes(s)) return msg('#rpMsg', `${s}: no price data.`, 'err'); if (RP2.syms.includes(s)) return; if (RP2.syms.length >= 20) return msg('#rpMsg', 'Up to 20 stocks.', 'err'); RP2.syms.push(s); msg('#rpMsg', ''); chips(); };
+  const add = s => { s = String(s || '').toUpperCase().trim(); if (!s) return; if (!all.includes(s)) return msg('#rpMsg', `${s}: no price data.`, 'err'); if (RP2.syms.includes(s)) return; if (RP2.syms.length >= 50) return msg('#rpMsg', 'Up to 50 stocks.', 'err'); RP2.syms.push(s); msg('#rpMsg', ''); chips(); };
   $('#rpAdd').onkeydown = e => { if (e.key === 'Enter') { add(e.target.value); e.target.value = ''; } }; $('#rpAdd').onchange = e => { if (all.includes(e.target.value.toUpperCase())) { add(e.target.value); e.target.value = ''; } };
   $('#rpSec').onchange = e => { [...secs.entries()].filter(([s, x]) => x === e.target.value && all.includes(s)).forEach(([s]) => add(s)); e.target.value = ''; };
   $('#rpTop').onclick = () => { RP2.syms = rp2Defaults(); chips(); }; $('#rpClr').onclick = () => { RP2.syms = []; chips(); };
@@ -82,7 +83,7 @@ function rp2Run() {
   /* the max-Sharpe and equal-weight portfolios held through the period: growth and drawdown, for the same table as the stocks */
   const held = (name, w) => { if (!w) return null; const c = [100]; for (let k = 0; k < n; k++) c.push(c[k] * (1 + w.reduce((s, x, i) => s + x * st[i].r[k], 0))); return {sym: name, port: true, ...rp2Stats(c, rf)}; };
   const ports = [held('★ Max Sharpe portfolio', (opt || cloud.ms.w)), held('◆ Min volatility portfolio', (optMv || cloud.mv.w)), held('= Equal weight', S.map(() => 1 / S.length))].filter(Boolean);
-  RP2.res = {S, dates, st, ports, C, mu, rf, cloud, opt: pstat(opt), optMv: pstat(optMv), maxW, corr: S.map((_, i) => S.map((__, j) => C[i][j] / Math.sqrt(C[i][i] * C[j][j])))};
+  RP2.pk = null; RP2.res = {S, dates, st, ports, C, mu, rf, cloud, opt: pstat(opt), optMv: pstat(optMv), maxW, corr: S.map((_, i) => S.map((__, j) => C[i][j] / Math.sqrt(C[i][i] * C[j][j])))};
   rp2Draw();
 }
 function rp2Draw() {
@@ -104,7 +105,8 @@ function rp2Draw() {
         <div class="tw"><table class="tbl"><thead><tr><th class="txt">Stock</th><th>Weight</th><th></th></tr></thead><tbody>${wt(p).map(x => `<tr><td class="txt">${esc(x.s)}</td><td class="num">${fmt(x.w * 100, 1)}%</td><td style="width:45%"><div style="height:8px;border-radius:4px;background:${t.s[0]};width:${Math.min(100, x.w * 100)}%"></div></td></tr>`).join('')}</tbody></table></div></div>`).join('')}</div>
       <details class="panel"><summary>Correlation between the stocks</summary><div class="tw"><table class="tbl"><thead><tr><th></th>${R.S.map(s => `<th>${esc(s)}</th>`).join('')}</tr></thead><tbody>${R.S.map((s, i) => `<tr><td class="txt"><b>${esc(s)}</b></td>${R.corr[i].map((c, j) => `<td class="num" style="background:rgba(${c > 0 ? '220,38,38' : '22,163,74'},${i === j ? 0 : Math.abs(c) * 0.35})">${fmt(c, 2)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>
       <p class="sub">The optimiser uses past average returns, which are noisy: small changes in the period can move the weights a lot. Use it to see the trade-off, not as a forecast.</p></div>
-    <div class="card wide" id="rpGbm"></div>`;
+    <div class="card wide" id="rpGbm"></div>
+    <div class="card wide" id="rpPca"></div>`;
   host.querySelectorAll('th[data-k]').forEach(th => th.onclick = () => { RP2.rank = th.dataset.k; rp2Draw(); });
   const L = R.dates, lines = R.st.map((s, i) => line(s.sym, s.curve, t.s[i % 8], {borderWidth: 1.3})), pl = R.ports[0] ? [line(R.ports[0].sym, R.ports[0].curve, t.ink, {borderWidth: 2.2, borderDash: [5, 3]})] : [];
   mk('rpC1', {type: 'line', data: {labels: L, datasets: [...lines, ...pl]}, options: {plugins: {tooltip: tip('', 1)}, scales: {x: xCat(8)}}});
@@ -118,7 +120,7 @@ function rp2Draw() {
     {label: '◆ Min volatility', data: [{x: mv.vol * 100, y: mv.ret * 100}], pointStyle: 'rectRot', pointRadius: 9, backgroundColor: t.s[0]}]},
     options: {animation: false, parsing: false, plugins: {tooltip: {callbacks: {label: c => { const r = c.raw; return r.n ? ` ${r.n}: risk ${fmt(r.x, 1)}%, return ${fmt(r.y, 1)}%` : ` ${c.dataset.label}: risk ${fmt(r.x, 1)}%, return ${fmt(r.y, 1)}%${isNum(r.s) ? ', Sharpe ' + fmt(r.s, 2) : ''}`; }}}},
       scales: {x: {type: 'linear', title: {display: true, text: 'Volatility (% a year)'}}, y: {title: {display: true, text: 'Expected return (% a year, arithmetic)'}}}}});
-  rp2Gbm();
+  rp2Gbm(); rp2Pca();
 }
 /* ---------- 3. future simulation: geometric Brownian motion, dS = μS dt + σS dW ----------
    μ and σ from the daily log returns of the period; ln S(T) is normal with mean ln S0 + (μ − σ²/2)T and variance σ²T,
@@ -179,5 +181,76 @@ function rp2Xls() {
   add('Growth of 100', [['Date', ...R.S], ...R.dates.map((d, k) => [d, ...R.st.map(s => s.curve[k])])]);
   const G = RP2.g, T_ = G.H / 240; add('GBM simulation', [['Horizon (sessions)', G.H, 'Amount', G.amt, 'Target %', G.tgt], [], ['', 'mu', 'sigma', 'Median', '5th pct', '95th pct', 'P(loss)', 'VaR 95%', 'VaR 99%', 'P(target)'],
     ...[...R.ports.map(p => [p.sym, p.r]), ...R.st.map(x => [x.sym, x.r])].map(([nm, r]) => { const F = rp2Fit(r), L = rp2Lognorm(F, T_, G.amt, G.tgt / 100); return [nm, F.mu, F.sig, L.median, L.p5, L.p95, L.pLoss, L.var95, L.var99, L.pTgt]; })]);
+  if (R.pca) { const P = R.pca, m = R.S.length; add('PCA', [['Marchenko-Pastur noise ceiling', P.mp, 'Signal components', P.signal], [], ['Component', 'Eigenvalue', 'Share', 'Looks like'], ...P.E.values.map((v, k) => ['PC' + (k + 1), v, P.share[k], P.ident[k]?.name || '']), [],
+    ['Stock', 'Sector', ...P.E.values.map((_, k) => 'PC' + (k + 1) + ' loading')], ...R.S.map((s, i) => [s, P.sec.get(s) || '', ...P.E.vectors[i]])]); }
   XLSX.writeFile(wb, 'Risk_portfolio_' + new Date().toISOString().slice(0, 10) + '.xlsx');
+}
+
+/* ---------- 4. principal components: factors found from the data alone ----------
+   Correlation matrix of the daily returns (each stock standardised) → eigenvectors (loadings) and eigenvalues (share of all
+   movement). Random-matrix theory gives the largest eigenvalue pure noise would produce, (1 + √(m/n))² (Marchenko–Pastur):
+   components above it are common forces, the rest is the private noise of single stocks. */
+const RP2_SIDX = {'Commercial Banks': 'BANKING', 'Development Banks': 'DEVBANK', 'Finance': 'FINANCE', 'Hotels And Tourism': 'HOTELS', 'Hydro Power': 'HYDROPOWER', 'Investment': 'INVESTMENT', 'Life Insurance': 'LIFEINSU',
+  'Manufacturing And Processing': 'MANUFACTURE', 'Microfinance': 'MICROFINANCE', 'Non Life Insurance': 'NONLIFEINSU', 'Others': 'OTHERS', 'Tradings': 'TRADING', 'Trading': 'TRADING', 'Mutual Fund': 'MUTUAL'};
+function rp2Eig(A) {   // cyclic Jacobi for a symmetric matrix: {values (descending), vectors[i][k] = component k of stock i}
+  const n = A.length, a = A.map(r => r.slice()), V = A.map((_, i) => A.map((__, j) => i === j ? 1 : 0));
+  for (let sweep = 0; sweep < 100; sweep++) { let off = 0; for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) off += a[p][q] * a[p][q]; if (off < 1e-20) break;
+    for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) { if (Math.abs(a[p][q]) < 1e-15) continue; const th = (a[q][q] - a[p][p]) / (2 * a[p][q]), t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1)), c = 1 / Math.sqrt(t * t + 1), sn = t * c;
+      for (let k = 0; k < n; k++) { const x = a[k][p], y = a[k][q]; a[k][p] = c * x - sn * y; a[k][q] = sn * x + c * y; } for (let k = 0; k < n; k++) { const x = a[p][k], y = a[q][k]; a[p][k] = c * x - sn * y; a[q][k] = sn * x + c * y; }
+      for (let k = 0; k < n; k++) { const x = V[k][p], y = V[k][q]; V[k][p] = c * x - sn * y; V[k][q] = sn * x + c * y; } } }
+  const ord = a.map((r, i) => [r[i], i]).sort((x, y) => y[0] - x[0]);
+  return {values: ord.map(o => o[0]), vectors: V.map(row => ord.map(o => row[o[1]]))};
+}
+function rp2Corr(a, b) { const n = a.length, ma = a.reduce((s, x) => s + x, 0) / n, mb = b.reduce((s, x) => s + x, 0) / n; let c = 0, va = 0, vb = 0; for (let i = 0; i < n; i++) { c += (a[i] - ma) * (b[i] - mb); va += (a[i] - ma) ** 2; vb += (b[i] - mb) ** 2; } return va && vb ? c / Math.sqrt(va * vb) : null; }
+function rp2Pca() {
+  const R = RP2.res, host = $('#rpPca'); if (!R || !host) return; const m = R.S.length, t = T();
+  if (m < 3) { host.innerHTML = '<h2>4. Statistical factors (PCA)</h2><div class="empty">Choose at least 3 stocks; PCA becomes telling with 10 or more (try a whole sector or the top 30 by market value).</div>'; return; }
+  if (!R.pca) {
+    const n = R.st[0].n, Z = R.st.map(s => { const mu = s.r.reduce((a, b) => a + b, 0) / n, sd = Math.sqrt(s.r.reduce((a, b) => a + (b - mu) ** 2, 0) / (n - 1)) || 1; return s.r.map(x => (x - mu) / sd); });
+    const Cm = R.S.map((_, i) => R.S.map((__, j) => { let c = 0; for (let k = 0; k < n; k++) c += Z[i][k] * Z[j][k]; return c / (n - 1); })), E = rp2Eig(Cm);
+    for (let k = 0; k < m; k++) { const sgn = Math.sign(E.vectors.reduce((s, r) => s + r[k], 0)) || 1; E.vectors.forEach(r => { r[k] *= sgn; }); }   // loadings mostly positive
+    const tot = E.values.reduce((a, b) => a + b, 0), share = E.values.map(v => v / tot), mp = (1 + Math.sqrt(m / n)) ** 2, signal = Math.max(1, E.values.filter(v => v > mp).length);
+    /* factor returns: the component's score each day, and an "eigen-portfolio" (weights ∝ loading / volatility) to plot */
+    const scores = E.values.slice(0, Math.min(6, m)).map((_, k) => Array.from({length: n}, (_, d) => R.S.reduce((s, __, i) => s + E.vectors[i][k] * Z[i][d], 0)));
+    const sec = new Map(); (ds('stock_fundamentals')?.rows || []).forEach(r => { if (r.sector) sec.set(r.symbol, r.sector); });
+    const idxRet = sym => { const S = priceSeries(sym), mp_ = new Map(S.date.map((d, i) => [d, S.c[i]])); const out = []; for (let d = 1; d < R.dates.length; d++) { const a = mp_.get(R.dates[d - 1]), b = mp_.get(R.dates[d]); out.push(a > 0 && b > 0 ? b / a - 1 : null); } return out.some(x => x == null) ? null : out; };
+    const idx = {NEPSE: idxRet('NEPSE')}; uniq(R.S.map(s => RP2_SIDX[sec.get(s)]).filter(Boolean)).forEach(x => { const r = idxRet(x); if (r) idx[x] = r; });
+    const ident = scores.map((sc, k) => { const cs = Object.entries(idx).filter(([, r]) => r).map(([nm, r]) => [nm, rp2Corr(sc, r)]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])), L = E.vectors.map(r => r[k]);
+      const same = L.filter(x => x > 0).length / m, top = R.S.map((s, i) => ({s, l: L[i], sec: sec.get(s) || '?'})).sort((a, b) => Math.abs(b.l) - Math.abs(a.l)).slice(0, Math.max(3, Math.ceil(m / 4)));
+      const secCount = {}; top.forEach(x => { secCount[x.sec] = (secCount[x.sec] || 0) + Math.sign(x.l); }); const ent = Object.entries(secCount), posS = ent.filter(e => e[1] >= 2).sort((a, b) => b[1] - a[1])[0], negS = ent.filter(e => e[1] <= -2).sort((a, b) => a[1] - b[1])[0], domSec = ent.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0];
+      const nep = cs.find(c => c[0] === 'NEPSE');
+      const name = k === 0 && same >= 0.9 && nep && nep[1] > 0.6 ? 'Market (NEPSE)' : k === 0 && same >= 0.9 ? 'Common market force' : posS && negS ? posS[0] + ' vs ' + negS[0] : domSec && Math.abs(domSec[1]) >= 2 ? (domSec[1] > 0 ? '' : 'against ') + domSec[0] : cs[0] && Math.abs(cs[0][1]) > 0.4 ? cs[0][0] + ' index' : 'unnamed';
+      return {name, cs, top, same}; });
+    const dates = R.dates.slice(1), ev = scores.map((_, k) => { const w = R.S.map((__, i) => Math.max(0, E.vectors[i][k])), sw = w.reduce((a, b) => a + b, 0) || 1, c = [100]; for (let d = 0; d < n; d++) c.push(c[d] * (1 + R.S.reduce((s, __, i) => s + w[i] / sw * R.st[i].r[d], 0))); return c; });
+    R.pca = {E, share, mp, signal, scores, ident, sec, dates, ev, nepse: idx.NEPSE, n};
+  }
+  const P = R.pca, k = Math.min(m, Math.max(1, RP2.pk ?? P.signal)), L = P.E.vectors, val = P.E.values, show = Math.min(m, Math.max(k, 3));
+  const r2 = R.S.map((_, i) => { let s = 0; for (let c = 0; c < k; c++) s += val[c] * L[i][c] ** 2; return Math.min(1, s); }), cum = P.share.reduce((a, x, i) => (a.push((a[i - 1] || 0) + x), a), []);
+  const f1 = v => isNum(v) ? fmt(v, 2) : '–', fp = v => isNum(v) ? fmt(v * 100, 1) + '%' : '–', heat = v => `<td class="num" style="background:rgba(${v > 0 ? '37,99,235' : '220,38,38'},${Math.min(0.5, Math.abs(v) * 0.9)})">${f1(v)}</td>`;
+  host.innerHTML = `<div class="chead"><div><h2>4. Statistical factors (PCA)</h2><p class="sub">Factors found from the data alone, with no names or assumptions (Fama–French and APT, in the Quant lab, start from an idea instead). The correlation of every pair of the ${m} stocks over ${P.n} sessions is decomposed into components: the first is the mix that swings the most, each next one the most left over at a right angle. <b>Loadings</b> say how strongly a stock moves with a component (like a beta); the <b>share</b> says how much of all movement it explains (like an R² for the whole table).</p></div></div>
+    <div class="kpis" id="pcK"></div>
+    <p class="sub">Pure noise from ${m} stocks and ${P.n} days would give no eigenvalue above <b>${f1(P.mp)}</b> (Marchenko–Pastur), so <b>${P.signal}</b> component${P.signal > 1 ? 's are' : ' is'} common force${P.signal > 1 ? 's' : ''} and the other ${m - P.signal} look like the private noise of single stocks.${m < 10 ? ' With fewer than 10 stocks the split is rough.' : ''}</p>
+    <div class="form" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))"><label>Components to keep<select id="pcK2">${Array.from({length: Math.min(m, 10)}, (_, i) => `<option value="${i + 1}" ${i + 1 === k ? 'selected' : ''}>${i + 1}${i + 1 === P.signal ? ' (signal, suggested)' : ''}</option>`).join('')}</select></label></div>
+    <div class="grid2"><div><h3>Share of all movement by component</h3><div class="cv"><canvas id="pcC1"></canvas></div></div><div><h3>Loadings: PC1 against PC2 (stocks that sit together move together)</h3><div class="cv"><canvas id="pcC2"></canvas></div></div></div>
+    <h3>What each component tracks</h3><div class="tw"><table class="tbl"><thead><tr><th class="txt">Component</th><th>Share</th><th>Cumulative</th><th>Eigenvalue</th><th class="txt">Looks like</th><th class="txt">Closest index (correlation)</th><th class="txt">Strongest stocks</th></tr></thead><tbody>
+      ${P.ident.slice(0, show).map((d, c) => `<tr${c < k ? '' : ' class="sub"'}><td class="txt"><b>PC${c + 1}</b>${c < P.signal ? '' : ' <span class="sub">(noise level)</span>'}</td><td class="num">${fp(P.share[c])}</td><td class="num">${fp(cum[c])}</td><td class="num">${f1(val[c])}</td><td class="txt"><b>${esc(d.name)}</b>${c === 0 ? ` <span class="sub">(${fmt(d.same * 100, 0)}% of loadings positive)</span>` : ''}</td>
+        <td class="txt">${d.cs.slice(0, 2).map(([nm, v]) => `${esc(nm)} ${f1(v)}`).join(', ') || '–'}</td><td class="txt" style="white-space:normal">${d.top.slice(0, 5).map(x => `${esc(x.s)} <span class="${x.l < 0 ? 'neg' : 'pos'}">${x.l > 0 ? '+' : ''}${f1(x.l)}</span>`).join(', ')}</td></tr>`).join('')}</tbody></table></div>
+    <h3>Keeping ${k} component${k > 1 ? 's' : ''}: common force vs noise per stock</h3><div class="tw" style="max-height:420px;overflow:auto"><table class="tbl"><thead><tr><th class="txt">Stock</th><th class="txt">Sector</th>${Array.from({length: show}, (_, c) => `<th>PC${c + 1}</th>`).join('')}<th>Explained by ${k} (R²)</th><th>Own noise</th></tr></thead><tbody>
+      ${R.S.map((s, i) => ({s, i, r2: r2[i]})).sort((a, b) => b.r2 - a.r2).map(({s, i}) => `<tr><td class="txt"><b>${esc(s)}</b></td><td class="txt sub">${esc(P.sec.get(s) || '')}</td>${Array.from({length: show}, (_, c) => heat(L[i][c] * Math.sqrt(val[c]))).join('')}<td class="num"><b>${fp(r2[i])}</b></td><td class="num">${fp(1 - r2[i])}</td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">Cells are each stock's correlation with the component (loading × √eigenvalue). R² is how much of the stock's daily movement the kept components explain; the rest is its own news. Across all ${m} stocks the kept components explain <b>${fp(cum[k - 1])}</b>.</p>
+    <div class="grid2"><div><h3>Component portfolios: growth of Rs 100</h3><p class="sub">Each component turned into a long-only portfolio (weights from its positive loadings), against NEPSE.</p><div class="cv"><canvas id="pcC3"></canvas></div></div>
+      <div><h3>PC1 loadings by stock</h3><p class="sub">Nearly equal loadings mean one force moves them all: the market.</p><div class="cv"><canvas id="pcC4"></canvas></div></div></div>`;
+  kpis('#pcK', [{k: 'PC1 share', v: fp(P.share[0]), chip: P.ident[0].name}, {k: 'PC2 share', v: fp(P.share[1]), chip: P.ident[1]?.name || ''}, {k: 'Signal components', v: String(P.signal), chip: 'above ' + f1(P.mp)}, {k: `Explained by ${k} kept`, v: fp(cum[k - 1]), chip: 'rest = single-stock noise'}]);
+  $('#pcK2').onchange = e => { RP2.pk = +e.target.value; rp2Pca(); };
+  const lab = P.share.slice(0, Math.min(m, 15)).map((_, i) => 'PC' + (i + 1)), noiseShare = P.mp / m;
+  mk('pcC1', {type: 'bar', data: {labels: lab, datasets: [bar('Share of movement', P.share.slice(0, lab.length).map(v => v * 100), lab.map((_, i) => i < P.signal ? t.s[0] : t.ink3)),
+    line('Cumulative', cum.slice(0, lab.length).map(v => v * 100), t.s[1], {type: 'line'}), line('Noise ceiling (Marchenko–Pastur)', lab.map(() => noiseShare * 100), t.crit, {type: 'line', borderDash: [5, 4], borderWidth: 1.2, pointRadius: 0})]},
+    options: {plugins: {tooltip: tip('%', 1)}, scales: {x: {grid: {display: false}}, y: {max: 100}}}});
+  const secs = uniq(R.S.map(s => P.sec.get(s) || '?'));
+  mk('pcC2', {type: 'scatter', data: {datasets: secs.map((sc, j) => ({label: sc, data: R.S.map((s, i) => ({s, i})).filter(x => (P.sec.get(x.s) || '?') === sc).map(({s, i}) => ({x: L[i][0] * Math.sqrt(val[0]), y: (L[i][1] ?? 0) * Math.sqrt(val[1] ?? 0), n: s})), backgroundColor: t.s[j % 8], pointRadius: 5}))},
+    options: {plugins: {tooltip: {callbacks: {label: c => ` ${c.raw.n}: PC1 ${fmt(c.raw.x, 2)}, PC2 ${fmt(c.raw.y, 2)}`}}}, scales: {x: {type: 'linear', title: {display: true, text: 'PC1 (correlation)'}}, y: {title: {display: true, text: 'PC2 (correlation)'}}}}});
+  const nepC = P.nepse ? (() => { const c = [100]; P.nepse.forEach((x, d) => c.push(c[d] * (1 + x))); return c; })() : null;
+  mk('pcC3', {type: 'line', data: {labels: R.dates, datasets: [...P.ev.slice(0, Math.min(3, Math.max(k, 2))).map((c, j) => line(`PC${j + 1} (${P.ident[j].name})`, c, t.s[j % 8], {borderWidth: 1.6})), ...(nepC ? [line('NEPSE index', nepC, t.ink, {borderWidth: 2, borderDash: [5, 3]})] : [])]}, options: {plugins: {tooltip: tip('', 1)}, scales: {x: xCat(8)}}});
+  const o1 = R.S.map((s, i) => ({s, v: L[i][0] * Math.sqrt(val[0])})).sort((a, b) => b.v - a.v);
+  mk('pcC4', {type: 'bar', data: {labels: o1.map(x => x.s), datasets: [bar('PC1 correlation', o1.map(x => x.v), o1.map(x => t.s[secs.indexOf(P.sec.get(x.s) || '?') % 8]))]}, options: {plugins: {legend: {display: false}, tooltip: tip('', 2)}, scales: {x: {grid: {display: false}}, y: {min: Math.min(0, ...o1.map(x => x.v)), max: 1}}}});
 }
