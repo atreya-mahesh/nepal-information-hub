@@ -100,6 +100,74 @@ def index_rows(items):
     return list(out.values())
 
 
+SECTOR_OF = {'Commercial Banks': 'BANKING', 'Development Banks': 'DEVBANK', 'Finance': 'FINANCE', 'Hotels And Tourism': 'HOTELS', 'Hydro Power': 'HYDROPOWER',
+             'Investment': 'INVESTMENT', 'Life Insurance': 'LIFEINSU', 'Manufacturing And Processing': 'MANUFACTURE', 'Microfinance': 'MICROFINANCE',
+             'Mutual Fund': 'MUTUAL', 'Non Life Insurance': 'NONLIFEINSU', 'Others': 'OTHERS', 'Tradings': 'TRADING'}
+IDX_CODES = {c for _, c in INDEX_CODES}
+
+
+def prev_close_map(date):
+    """last stored close of every index before `date` (looks back up to 3 month files)"""
+    out = {}; d0 = dt.date.fromisoformat(date)
+    for k in range(3):
+        y, m = d0.year, d0.month - k
+        while m <= 0:
+            y -= 1; m += 12
+        days = jload(os.path.join(ROOT, 'data', 'market', f'{y:04d}-{m:02d}.json'), {}).get('days', {})
+        for d in sorted(days, reverse=True):
+            if d >= date:
+                continue
+            for r in days[d]:
+                if r[0] in IDX_CODES and r[0] not in out and r[4]:
+                    out[r[0]] = r[4]
+        if len(out) >= 4:
+            break
+    return out
+
+
+def fix_index_rows(date, stocks, idx, prev=None):
+    """index rows: open = previous close, H/L at least O/C; volume/turnover/trades = sum of member stocks (NEPSE: all; sector indices: their sector).
+    NEPSE history keeps turnover (Rs) in the volume column, so the NEPSE row does the same."""
+    prev = prev if prev is not None else prev_close_map(date)
+    sec = {k: v.get('sector') for k, v in jload(os.path.join(ROOT, 'data', 'market', 'companies.json'), {}).get('companies', {}).items()}
+    agg = defaultdict(lambda: [0.0, 0.0, 0])
+    for r in stocks:
+        if r[0] in IDX_CODES:
+            continue
+        for code in ('NEPSE', SECTOR_OF.get(sec.get(r[0]))):
+            if code:
+                a_ = agg[code]; a_[0] += r[5] or 0; a_[1] += r[6] or 0; a_[2] += r[9] or 0
+    for r in idx:
+        c, pct = r[4], r[10]
+        pc = prev.get(r[0]) or (round(c / (1 + pct / 100), 4) if c and isinstance(pct, (int, float)) and pct > -100 else None) or r[8]
+        if pc:
+            r[1] = pc; r[8] = pc
+        r[2] = max(x for x in (r[2], r[1], c) if x); r[3] = min(x for x in (r[3], r[1], c) if x)
+        if r[0] in agg and r[5] is None:
+            v, t, n = agg[r[0]]
+            r[5] = round(t, 2) if r[0] == 'NEPSE' else round(v); r[6] = r[6] or round(t, 2); r[9] = n or None
+            if v:
+                r[7] = round(t / v, 4) if r[0] != 'NEPSE' else None
+    return idx
+
+
+def repair_indices():
+    """fix index rows already saved in data/market/*.json (run once with --repair-indices)"""
+    d = os.path.join(ROOT, 'data', 'market'); files = sorted(f for f in os.listdir(d) if re.match(r'\d{4}-\d{2}\.json$', f)); n = 0; prev = {}
+    for f in files:
+        p = os.path.join(d, f); m = jload(p, {})
+        for date in sorted(m.get('days', {})):
+            rows = m['days'][date]; idx = [r for r in rows if r[0] in IDX_CODES]
+            if idx:
+                fix_index_rows(date, rows, idx, dict(prev)); n += len(idx)
+            for r in idx:
+                if r[4]:
+                    prev[r[0]] = r[4]
+        if m:
+            jsave(p, m)
+    log('repaired', n, 'index rows in', len(files), 'month files')
+
+
 def client():
     from nepse_scraper import NepseScraper
     try:
@@ -474,10 +542,15 @@ def main():
     ap.add_argument('--companies', action='store_true')
     ap.add_argument('--backfill', type=int, default=0, help='also load the past N calendar days that are missing')
     ap.add_argument('--rebuild-holding', action='store_true')
+    ap.add_argument('--repair-indices', action='store_true', help='fix open/volume of index rows already saved')
     a = ap.parse_args()
     global ROOT
     if a.root:
         ROOT = os.path.abspath(a.root)
+    if a.repair_indices:
+        repair_indices()
+        if not a.backfill:
+            return 0
     if a.rebuild_holding:
         rebuild_holding()
         if not a.backfill:
@@ -492,8 +565,14 @@ def main():
     date = a.date or bdate or business_date(s, None)
     log(f'NPT {now:%Y-%m-%d %H:%M}, market {"OPEN" if is_open else "closed"}, business date {date}')
     if not rows:
-        log('No price rows returned (holiday, or NEPSE unreachable from this network). Nothing written.')
+        log('No price rows returned (holiday, or NEPSE unreachable from this network). Nothing written for today.')
+        if a.backfill and not a.date:
+            try:
+                backfill(s, a.store, now.date().isoformat(), a.backfill, want_floor_hist=False)
+            except Exception as e:
+                log('backfill failed:', e)
         return 0 if not a.date else 1
+    idx = fix_index_rows(date, rows, idx)
     p = save_prices(a.store, date, rows + idx)
     log('saved', len(rows), 'stocks +', len(idx), 'indices ->', os.path.relpath(p, ROOT))
     # floorsheet: after the close (last hourly run), or when asked
@@ -507,7 +586,7 @@ def main():
             log('floorsheet failed:', e)
         save_brokers(s)
     if a.backfill:
-        backfill(s, a.store, date, a.backfill, want_floor_hist=a.floor is not False)
+        backfill(s, a.store, date, a.backfill, want_floor_hist=a.floor is True)
     if a.companies or now.hour >= 15 or not os.path.exists(os.path.join(ROOT, 'data', 'market', 'companies.json')):
         save_companies(s)
     return 0

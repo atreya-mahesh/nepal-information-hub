@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chart · Nepal Information Hub</title>
 <script>try{const m=localStorage.getItem('nmm-theme');if(m&&m!=='system')document.documentElement.setAttribute('data-theme',m);const a=localStorage.getItem('nmm-accent');if(a&&a!=='crimson')document.documentElement.setAttribute('data-accent',a);}catch(e){}</script>
-<link rel="stylesheet" href="assets/app.css?v=202612261403">
-<link rel="stylesheet" href="assets/chart.css?v=202612261403">
+<link rel="stylesheet" href="assets/app.css?v=202612261442">
+<link rel="stylesheet" href="assets/chart.css?v=202612261442">
 </head>
 <body class="chartpage">
 <header class="cx-top">
@@ -38,21 +38,23 @@
 <div class="cx-main">
   <aside class="cx-tools" id="cxTools" aria-label="Drawing tools">
     <button data-t="cursor" title="Cursor (Esc)" aria-pressed="true">⌖</button>
-    <button data-t="trend" title="Trend line">╱</button>
-    <button data-t="ray" title="Ray (extended line)">⟋</button>
-    <button data-t="hline" title="Horizontal line">─</button>
-    <button data-t="vline" title="Vertical line">│</button>
-    <button data-t="channel" title="Parallel channel (3 clicks)">⫽</button>
-    <button data-t="rect" title="Rectangle">▭</button>
-    <button data-t="fib" title="Fibonacci retracement">≣</button>
-    <button class="cx-grp" data-g="proj" title="Projection tools">▲</button>
-    <button class="cx-grp" data-g="volb" title="Volume-based tools">▥</button>
-    <button class="cx-grp" data-g="meas" title="Measurer">⇲</button>
-    <button data-t="text" title="Text note">T</button>
+    <button class="cx-grp" data-g="lines" data-t="trend" title="Trend line · lines, channels, pitchforks">╱</button>
+    <button class="cx-grp" data-g="fib" data-t="fib" title="Fib retracement · Fibonacci and Gann">≣</button>
+    <button class="cx-grp" data-g="pat" data-t="xabcd" title="XABCD pattern · patterns, Elliott waves, cycles">Ⓧ</button>
+    <button class="cx-grp" data-g="proj" data-t="long" title="Long position · forecasting, volume, measurers">▲</button>
+    <button class="cx-grp" data-g="shape" data-t="rect" title="Rectangle · arrows and shapes">▭</button>
+    <button class="cx-grp" data-g="text" data-t="text" title="Text · notes, labels, image">T</button>
     <hr>
+    <button data-t="measure" title="Ruler: date and price range">📏</button>
+    <button data-t="zoom" title="Zoom in: drag across the bars to zoom">🔍</button>
+    <button id="cxZoomOut" title="Zoom out">⊖</button>
+    <hr>
+    <button class="cx-grp" id="cxMagnet" data-g="mag" title="Magnet: snap to open/high/low/close" aria-pressed="true">🧲</button>
+    <button id="cxStay" title="Stay in drawing mode">✎</button>
+    <button id="cxLock" title="Lock all drawings">🔓</button>
+    <button id="cxHide" title="Hide all drawings">👁</button>
     <button data-t="erase" title="Eraser: click a drawing to delete it">⌫</button>
     <button id="cxClear" title="Remove all drawings on this symbol">🗑</button>
-    <button id="cxMagnet" title="Magnet: snap to open/high/low/close" aria-pressed="true">🧲</button>
   </aside>
   <section class="cx-chartwrap">
     <div id="cxChart" class="cx-chart"></div>
@@ -77,10 +79,12 @@
 <div class="cx-modal" id="cxModal" hidden><div class="cx-dlg" role="dialog" aria-modal="true"><div class="cx-dlghead"><b id="cxDlgTitle"></b><button class="cx-x" id="cxDlgX" aria-label="Close">×</button></div><div id="cxDlgBody"></div></div></div>
 <div class="cx-toast" id="cxToast" hidden></div>
 <div class="cx-fly" id="cxFly" hidden></div>
-<script src="assets/guard.js?v=202612261403"></script>
+<script src="assets/guard.js?v=202612261442"></script>
 <script src="data/seed.js"></script>
-<script src="assets/lightweight-charts.standalone.production.js?v=202612261403"></script>
-<script src="assets/ta-core.js?v=202612261403"></script>
-<script src="assets/chart.js?v=202612261403"></script>
+<script src="assets/lightweight-charts.standalone.production.js?v=202612261442"></script>
+<script src="assets/ta-core.js?v=202612261442"></script>
+<script src="assets/chart-tools.js?v=202612261442"></script>
+<script src="assets/chart-py.js?v=202612261442"></script>
+<script src="assets/chart.js?v=202612261442"></script>
 </body>
 </html>

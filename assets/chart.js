@@ -48,6 +48,11 @@ async function loadData() {
   if (mkt && mkt.days) { const F = Object.fromEntries((mkt.fields || ['sym', 'o', 'h', 'l', 'c', 'v', 't', 'vw', 'pc', 'tr', 'pct', 'hi52', 'lo52', 'a120', 'a180', 'ltp']).map((f, i) => [f, i]));
     for (const [d, rows] of Object.entries(mkt.days)) for (const r of rows) put(r[F.sym], {t: d, o: r[F.o], h: r[F.h], l: r[F.l], c: r[F.c], v: r[F.v], to: r[F.t], vw: r[F.vw], pc: r[F.pc], tr: r[F.tr], hi52: r[F.hi52], lo52: r[F.lo52]}); }
   D.bars = new Map(); D.snap = [];
+  /* NEPSE index rows from the automatic updater have no volume and open = close; rebuild them from the day's stock rows */
+  const dayV = new Map(); for (const [s, m] of by) { if (INDEX_RE.test(s)) continue; for (const b of m.values()) { const x = dayV.get(b.t) || {v: 0, to: 0, tr: 0, n: 0}; if (isN(b.v)) x.v += b.v; if (isN(b.to)) x.to += b.to; if (isN(b.tr)) x.tr += b.tr; x.n++; dayV.set(b.t, x); } }
+  for (const [s, m] of by) { if (!INDEX_RE.test(s)) continue; const a = [...m.values()].sort((x, y) => x.t < y.t ? -1 : 1);
+    a.forEach((b, i) => { const p = a[i - 1]; if (p && isN(p.c) && (!isN(b.o) || Math.abs(b.o - b.c) / b.c < 2e-5)) { b.o = p.c; b.pc = p.c; b.fixed = 1; }
+      if (s === 'NEPSE' && !isN(b.v)) { const x = dayV.get(b.t); if (x && x.n > 100 && x.to > 0) { b.v = x.to; b.to = x.to; /* NEPSE history stores turnover (Rs) in the volume column */ b.tr = x.tr || null; b.vsum = 1; } } }); }
   for (const [s, m] of by) { const a = [...m.values()].sort((x, y) => x.t < y.t ? -1 : 1);
     a.forEach(b => { if (!isN(b.o) || b.o <= 0) b.o = b.c; if (!isN(b.h) || b.h <= 0) b.h = Math.max(b.o, b.c); if (!isN(b.l) || b.l <= 0) b.l = Math.min(b.o, b.c); b.h = Math.max(b.h, b.o, b.c); b.l = Math.min(b.l, b.o, b.c); if (!isN(b.v)) b.v = null; });
     D.bars.set(s, a); const L = a[a.length - 1], pc = isN(L.pc) && L.pc > 0 ? L.pc : a.length > 1 ? a[a.length - 2].c : null;
@@ -58,12 +63,12 @@ async function loadData() {
 
 /* ------------------------------ state ------------------------------ */
 const DEF_INDS = [{id: 'VOL'}, {id: 'EMA', q: {p: 20}}, {id: 'SMA', q: {p: 50}}, {id: 'SMA', q: {p: 200}, colors: {}}, {id: 'RSI'}];
-const ST = Object.assign({tf: 'D', type: 'candle', of: {mode: 'ba', tpo: 15, vpvr: true, stats: true, ab: true, nums: true}, inds: DEF_INDS, scale: 'auto', range: '1Y', magnet: true, side: 'info', cmp: [], tpls: {}}, LS.get('nih-chart', {}));
+const ST = Object.assign({tf: 'D', type: 'candle', of: {mode: 'ba', tpo: 15, vpvr: true, stats: true, ab: true, nums: true}, inds: DEF_INDS, scale: 'auto', range: '1Y', magnet: true, mag: 'weak', snapInd: false, stay: false, dlock: false, dhide: false, side: 'info', cmp: [], tpls: {}}, LS.get('nih-chart', {}));
 ST.of = Object.assign({mode: 'ba', tpo: 15, vpvr: true, stats: true, ab: true, nums: true}, ST.of || {});
 ST.inds = (ST.inds || []).filter(x => TAI.study(x.id) && !x.auto).map((x, i) => ({uid: x.uid || 'i' + Date.now().toString(36) + i, id: x.id, q: {...defaults(x.id), ...(x.q || {})}, colors: x.colors || {}, hidden: !!x.hidden}));
 ST.inds.forEach(x => { if (x.id === 'SMA' && x.q.p === 200 && !Object.keys(x.colors).length) x.colors = {[`SMA 200`]: '#f23645'}; });
 let SYM = null;
-const save = () => LS.set('nih-chart', {tf: ST.tf, type: ST.type, inds: ST.inds, scale: ST.scale, range: ST.range, magnet: ST.magnet, side: ST.side, cmp: ST.cmp, tpls: ST.tpls});
+const save = () => LS.set('nih-chart', {tf: ST.tf, type: ST.type, inds: ST.inds, scale: ST.scale, range: ST.range, magnet: ST.magnet, mag: ST.mag, snapInd: ST.snapInd, stay: ST.stay, dlock: ST.dlock, dhide: ST.dhide, side: ST.side, cmp: ST.cmp, tpls: ST.tpls});
 function defaults(id) { const s = TAI.study(id); return s ? Object.fromEntries(s.params.map(p => [p.k, p.v])) : {}; }
 
 /* ------------------------------ chart ------------------------------ */
@@ -150,7 +155,7 @@ function legends() { if (!chart) return; const n = bars.length, i = CH === null 
   const byInd = new Map(); plots.forEach(x => { if (!byInd.has(x.ind.uid)) byInd.set(x.ind.uid, []); byInd.get(x.ind.uid).push(x); });
   ST.inds.forEach(ind => { const S = TAI.study(ind.id), ps = byInd.get(ind.uid) || [], pi = S.overlay || ind.id === 'VOL' ? 0 : panesOf.findIndex(x => x.ind === ind); if (pi < 0) return;
     const args = S.params.map(p => ind.q[p.k]).join(', ');
-    const row = `<div class="row ${ind.hidden ? 'off' : ''}" data-uid="${ind.uid}"><span class="nm">${esc(S.id === 'VOL' ? 'Vol' : S.id)}${args ? ' ' + esc(args) : ''}</span>${ps.map(x => `<b style="color:${x.color}">${val(x.pl.data[i])}</b>`).join(' ')}<span class="act"><button data-a="eye" title="Show / hide">${ind.hidden ? '◌' : '◉'}</button><button data-a="cfg" title="Settings">⚙</button><button data-a="del" title="Remove">×</button></span></div>`;
+    const row = `<div class="row ${ind.hidden ? 'off' : ''}" data-uid="${ind.uid}"><span class="nm">${esc(S.id === 'VOL' ? 'Vol' : S.py ? S.name : S.id)}${args ? ' ' + esc(args) : ''}</span>${ps.map(x => `<b style="color:${x.color}">${val(x.pl.data[i])}</b>`).join(' ')}<span class="act"><button data-a="eye" title="Show / hide">${ind.hidden ? '◌' : '◉'}</button><button data-a="cfg" title="Settings">⚙</button><button data-a="del" title="Remove">×</button></span></div>`;
     if (pi === 0) h += row; else { const el = $(`.cx-leg[data-p="${pi}"]`); if (el) el.innerHTML = row; } });
   el0.innerHTML = h;
 }
@@ -160,8 +165,8 @@ $('#cxLegends').addEventListener('click', e => { const btn = e.target.closest('b
   if (a === 'del') { ST.inds = ST.inds.filter(x => x !== ind); save(); build(); } else if (a === 'eye') { ind.hidden = !ind.hidden; save(); build(); } else if (a === 'cfg') settingsDlg(ind); });
 
 /* ------------------------------ dialogs ------------------------------ */
-function dlg(title, html, onOpen) { $('#cxDlgTitle').textContent = title; $('#cxDlgBody').innerHTML = html; $('#cxModal').hidden = false; onOpen && onOpen($('#cxDlgBody')); }
-const closeDlg = () => { $('#cxModal').hidden = true; };
+function dlg(title, html, onOpen) { document.querySelector('.cx-dlg').classList.remove('wide'); if (window.NIHPy) NIHPy.closed(); $('#cxDlgTitle').textContent = title; $('#cxDlgBody').innerHTML = html; $('#cxModal').hidden = false; onOpen && onOpen($('#cxDlgBody')); }
+const closeDlg = () => { $('#cxModal').hidden = true; document.querySelector('.cx-dlg').classList.remove('wide'); if (window.NIHPy) NIHPy.closed(); };
 $('#cxDlgX').onclick = closeDlg; $('#cxModal').addEventListener('mousedown', e => { if (e.target.id === 'cxModal') closeDlg(); });
 function listPicker(input, list, items, pick) { let hi = 0; const draw = () => { const q = input.value.trim().toUpperCase(); const f = items(q); hi = Math.min(hi, Math.max(0, f.length - 1)); list.innerHTML = f.html(hi); list.querySelectorAll('button[data-k]').forEach((b, k) => b.onclick = () => pick(b.dataset.k)); };
   input.oninput = () => { hi = 0; draw(); }; input.onkeydown = e => { const bs = list.querySelectorAll('button[data-k]'); if (e.key === 'ArrowDown') { hi = Math.min(bs.length - 1, hi + 1); draw(); e.preventDefault(); } else if (e.key === 'ArrowUp') { hi = Math.max(0, hi - 1); draw(); e.preventDefault(); } else if (e.key === 'Enter' && bs[hi]) pick(bs[hi].dataset.k); }; draw(); input.focus(); }
@@ -170,8 +175,9 @@ function symDlg(title, initial, pick) {
     listPicker(inp, b.querySelector('#cxL'), q => { const snap = new Map(D.snap.map(x => [x.s, x])); let f = D.syms.filter(s => !q || s.includes(q)); f.sort((a, c) => (c.startsWith(q) - a.startsWith(q)) || 0); f = f.slice(0, 120);
       const r = f.map(s => snap.get(s)); r.html = hi => r.map((x, k) => `<button data-k="${esc(x.s)}" class="${k === hi ? 'hi' : ''}"><span><b>${esc(x.s)}</b> <small>${x.idx ? 'Index' : 'NEPSE'} · ${x.n} sessions</small></span><span>${fmtP(x.c)} <small class="${x.ch >= 0 ? 'buy' : 'sell'}">${isN(x.ch) ? (x.ch >= 0 ? '+' : '') + x.ch.toFixed(2) + '%' : ''}</small></span></button>`).join('') || '<p class="cx-dim">No match.</p>'; return r; }, k => { closeDlg(); pick(k); }); }); }
 function indDlg() {
-  dlg(`Indicators (${TAI.studies.length})`, `<input type="search" id="cxQ" placeholder="Search: RSI, MACD, Bollinger, Ichimoku, Supertrend…" autocomplete="off"><div class="cx-list" id="cxL"></div>`, b => {
-    listPicker(b.querySelector('#cxQ'), b.querySelector('#cxL'), q => { const f = TAI.studies.filter(s => !q || (s.id + ' ' + s.name + ' ' + s.cat).toUpperCase().includes(q)); f.html = hi => { let cat = '', out = ''; f.forEach((s, k) => { if (s.cat !== cat) { cat = s.cat; out += `<div class="cat">${esc(cat)}</div>`; } const n = ST.inds.filter(x => x.id === s.id).length; out += `<button data-k="${s.id}" class="${k === hi ? 'hi' : ''}"><span>${esc(s.name)} <small>${esc(s.id)}</small></span><small>${n ? n + ' on chart · ' : ''}${s.overlay ? 'on price' : 'new pane'}</small></button>`; }); return out; }; return f; },
+  dlg(`Indicators (${TAI.studies.length})`, `<input type="search" id="cxQ" placeholder="Search: RSI, MACD, Bollinger, Ichimoku, Supertrend…" autocomplete="off"><button class="cx-pybtn" id="cxPyOpen"><b>🐍 My scripts · Python</b><span>Write your own indicator formula in Python and run it on this chart</span></button><div class="cx-list" id="cxL"></div>`, b => {
+    b.querySelector('#cxPyOpen').onclick = () => window.NIHPy ? NIHPy.editor() : toast('Python editor did not load');
+    listPicker(b.querySelector('#cxQ'), b.querySelector('#cxL'), q => { const f = [...TAI.studies.filter(x => x.py), ...TAI.studies.filter(x => !x.py)].filter(s => !q || (s.id + ' ' + s.name + ' ' + s.cat).toUpperCase().includes(q)); f.html = hi => { let cat = '', out = ''; f.forEach((s, k) => { if (s.cat !== cat) { cat = s.cat; out += `<div class="cat">${esc(cat)}</div>`; } const n = ST.inds.filter(x => x.id === s.id).length; out += `<button data-k="${s.id}" class="${k === hi ? 'hi' : ''}"><span>${esc(s.name)} <small>${esc(s.id)}</small></span><small>${n ? n + ' on chart · ' : ''}${s.overlay ? 'on price' : 'new pane'}</small></button>`; }); return out; }; return f; },
       id => { ST.inds.push({uid: 'i' + Date.now().toString(36), id, q: defaults(id), colors: {}, hidden: false}); save(); build(); toast(`${TAI.study(id).name} added`); b.querySelector('#cxQ').focus(); }); }); }
 function settingsDlg(ind) { const S = TAI.study(ind.id), demo = S.calc(bars.slice(-300), ind.q).filter(p => p.data);
   dlg(S.name, `<div class="cx-form">${S.params.map(p => `<label for="pp-${p.k}">${esc(p.label)}</label><input id="pp-${p.k}" type="number" step="any" value="${ind.q[p.k]}">`).join('')}
@@ -195,7 +201,7 @@ function tplDlg() { const all = {...TPL, ...ST.tpls};
     b.querySelector('#tplSave').onclick = () => { const n = b.querySelector('#tplName').value.trim(); if (!n) return; ST.tpls[n] = ST.inds.map(x => ({id: x.id, q: x.q, colors: x.colors})); save(); tplDlg(); toast('Template saved'); }; }); }
 
 /* ------------------------------ drawings ------------------------------ */
-const DR = {tool: 'cursor', list: [], draft: null, svg: $('#cxDraw'), box: null, raf: 0};
+const DR = {tool: 'cursor', list: [], draft: null, svg: $('#cxDraw'), box: null, raf: 0, sel: null, drag: null, zoomBox: null};
 const dKey = () => 'nih-chart-draw:' + SYM;
 const dSave = () => LS.set(dKey(), DR.list);
 const queue = () => { if (!DR.raf) DR.raf = requestAnimationFrame(() => { DR.raf = 0; drawAll(); }); };
@@ -203,7 +209,9 @@ function placeDraw(B) { const b = (B || paneBoxes())[0]; if (!b) return; DR.box 
 function bIdx(t) { let lo = 0, hi = bars.length - 1; if (!bars.length) return 0; if (t > bars[hi].t) return hi; while (lo < hi) { const m = (lo + hi) >> 1; if (bars[m].t < t) lo = m + 1; else hi = m; } return lo; }
 const X = pt => chart.timeScale().logicalToCoordinate(bIdx(pt.t) + (pt.d || 0)), Y = pt => main.priceToCoordinate(pt.p);
 function fromXY(x, y, snap) { const ts = chart.timeScale(); let l = ts.coordinateToLogical(x); if (l === null) return null; const n = bars.length; let i = Math.round(l); i = Math.max(0, Math.min(n - 1, i)); let d = l - i, p = main.coordinateToPrice(y);
-  if (p === null) return null; if (snap && ST.magnet && Math.abs(d) < 0.5) { const b = disp[i]; const c = [b.o, b.h, b.l, b.c]; let best = p, bd = Infinity; c.forEach(v => { const dy = Math.abs(main.priceToCoordinate(v) - y); if (dy < bd) { bd = dy; best = v; } }); if (bd < 30) p = best; d = 0; }
+  if (p === null) return null; if (snap && ST.magnet && Math.abs(d) < 0.5) { const b = disp[i]; const c = [b.o, b.h, b.l, b.c];
+    if (ST.snapInd) plots.forEach(x => { if (x.pi === 0 && !x.ind.hidden && isN(x.pl.data[i])) c.push(x.pl.data[i]); });
+    let best = p, bd = Infinity; c.forEach(v => { const dy = Math.abs(main.priceToCoordinate(v) - y); if (dy < bd) { bd = dy; best = v; } }); if (ST.mag === 'strong' || bd < 30) { p = best; d = 0; } }
   return {t: bars[i].t, d: Math.round(d * 100) / 100, p: +p.toFixed(4)}; }
 const NS = 'http://www.w3.org/2000/svg';
 function el(tag, at, parent) { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); parent.appendChild(e); return e; }
@@ -215,16 +223,18 @@ function drawAll() { const svg = DR.svg; svg.innerHTML = ''; if (!chart || !bars
       for (let i = i0; i <= i1; i++) { const a = A[i], c = Bd[i]; if (!isN(a) || !isN(c)) { flush(); continue; } const s = a >= c; if (cloud && sign !== null && s !== sign) { const xx = chart.timeScale().logicalToCoordinate(i); seg.push([xx, main.priceToCoordinate(a), main.priceToCoordinate(c)]); flush(); }
         sign = s; const xx = chart.timeScale().logicalToCoordinate(i); if (xx === null) continue; seg.push([xx, main.priceToCoordinate(a), main.priceToCoordinate(c)]); } flush(); }); }
   if (ST.tf === 'D' && isOF()) { if (ST.type === 'footprint') drawFootprint(svg, W, H); else if (ST.type === 'orderflow') drawOrderFlow(svg, W, H); else drawTPO(svg, W, H); if (ST.of.vpvr) drawVPVR(svg, W, H); if (ST.of.stats) drawOFStats(svg, W, H); }
-  const all = DR.draft ? DR.list.concat([DR.draft]) : DR.list;
-  all.forEach((d, k) => { const g = el('g', {'data-i': k}, svg), col = d.color || '#2962ff', P = d.pts.map(p => [X(p), Y(p)]); if (P.some(p => p[0] === null || p[1] === null)) return;
-    const ln = (a, b, at = {}) => { el('line', {x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: 'transparent', 'stroke-width': 10}, g); return el('line', {x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: col, 'stroke-width': 1.6, ...at}, g); };
+  if (DR.zoomBox) { const z = DR.zoomBox; el('rect', {x: Math.min(z[0], z[1]), y: 0, width: Math.abs(z[1] - z[0]), height: H, fill: 'rgba(41,98,255,.12)', stroke: '#2962ff', 'stroke-dasharray': '4 3'}, svg); }
+  const all = (ST.dhide ? [] : DR.list).concat(DR.draft ? [DR.draft] : []), EXT = window.NIHDraw || {R: {}};
+  all.forEach((d0, k) => { if (d0 === DR.draft) k = DR.list.length; let d = d0; if (d.type === 'aprofile' && bars.length) d = {...d0, type: 'vprofile', pts: [d0.pts[0], {t: bars[bars.length - 1].t, d: 0, p: d0.pts[0].p}]};
+    const g = el('g', {'data-i': k, class: d0.lock || ST.dlock ? 'locked' : ''}, svg), col = d.color || '#2962ff', lw = d.w || 1.6, dash = d.dash ? {'stroke-dasharray': d.dash} : {}, P = d.pts.map(p => [X(p), Y(p)]); if (P.some(p => p[0] === null || p[1] === null)) return;
+    const ln = (a, b, at = {}) => { el('line', {x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: 'transparent', 'stroke-width': 10, class: 'hit'}, g); return el('line', {x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: col, 'stroke-width': lw, ...dash, ...at}, g); };
     const tx = (x, y, s, at = {}) => { const t = el('text', {x, y, fill: at.fill || col, 'text-anchor': at.anchor || 'start', 'font-weight': at.bold ? 600 : 400}, g); t.textContent = s; return t; };
     const [a, b = a, c] = P;
     if (d.type === 'trend') ln(a, b);
     else if (d.type === 'ray') { const dx = b[0] - a[0], dy = b[1] - a[1], k_ = dx ? (W - a[0]) / dx : 0; ln(a, dx > 0 ? [W, a[1] + dy * k_] : dx < 0 ? [0, a[1] - dy * (a[0] / -dx)] : [a[0], dy > 0 ? H : 0]); }
     else if (d.type === 'hline') { ln([0, a[1]], [W, a[1]]); tx(W - 4, a[1] - 4, fmtP(d.pts[0].p), {anchor: 'end'}); }
     else if (d.type === 'vline') { ln([a[0], 0], [a[0], H]); tx(a[0] + 4, 14, d.pts[0].t); }
-    else if (d.type === 'rect') { el('rect', {x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), width: Math.abs(b[0] - a[0]), height: Math.abs(b[1] - a[1]), fill: hexA(col, .12), stroke: col, 'stroke-width': 1.2}, g); }
+    else if (d.type === 'rect') { el('rect', {x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), width: Math.abs(b[0] - a[0]), height: Math.abs(b[1] - a[1]), fill: hexA(col, .12), stroke: col, 'stroke-width': lw, class: 'hit'}, g); }
     else if (d.type === 'channel') { ln(a, b); if (c) { const t_ = b[0] !== a[0] ? (c[0] - a[0]) / (b[0] - a[0]) : 0, yl = a[1] + (b[1] - a[1]) * t_, off = c[1] - yl; ln([a[0], a[1] + off], [b[0], b[1] + off]); el('polygon', {points: `${a[0]},${a[1]} ${b[0]},${b[1]} ${b[0]},${b[1] + off} ${a[0]},${a[1] + off}`, fill: hexA(col, .08)}, g); } }
     else if (d.type === 'fib') { const p0 = d.pts[0].p, p1 = (d.pts[1] || d.pts[0]).p, x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]); const lv = [[0, '#787b86'], [0.236, '#f23645'], [0.382, '#ff9800'], [0.5, '#4caf50'], [0.618, '#089981'], [0.786, '#00bcd4'], [1, '#787b86'], [1.618, '#2962ff']];
       lv.forEach(([f, fc], j) => { const pr = p1 + (p0 - p1) * f, y = main.priceToCoordinate(pr); if (y === null) return; if (j < lv.length - 1) { const pn = p1 + (p0 - p1) * lv[j + 1][0], yn = main.priceToCoordinate(pn); if (yn !== null) el('rect', {x: x0, y: Math.min(y, yn), width: Math.max(1, x1 - x0), height: Math.abs(yn - y), fill: hexA(fc, .07)}, g); } el('line', {x1: x0, y1: y, x2: x1, y2: y, stroke: fc, 'stroke-width': 1}, g); tx(x0 - 4, y + 4, `${f} (${fmtP(pr)})`, {anchor: 'end', fill: fc}); }); ln(a, b, {'stroke-dasharray': '4 4', stroke: '#787b86', 'stroke-width': 1}); }
@@ -272,8 +282,10 @@ function drawAll() { const svg = DR.svg; svg.innerHTML = ''; if (!chart || !bars
       el('rect', {x: Math.min(a[0], b[0]), y: yt, width: Math.abs(b[0] - a[0]), height: hh, fill: hexA(fc, .12)}, g); ln([a[0], ym], [b[0], ym], {stroke: fc});
       const days = Math.round((new Date(bars[i1].t) - new Date(bars[i0].t)) / 864e5), vol = bars.slice(i0 + 1, i1 + 1).reduce((s_, x) => s_ + (isN(x.v) ? x.v : 0), 0), lbl = `${i1 - i0} bars · ${days} days · vol ${fmtV(vol)}`, bw = Math.max(150, lbl.length * 6.4), xm = (a[0] + b[0]) / 2;
       el('rect', {x: xm - bw / 2, y: yt + hh + 6, width: bw, height: 20, rx: 4, fill: fc}, g); tx(xm, yt + hh + 20, lbl, {anchor: 'middle', fill: '#fff'}); }
-    else if (d.type === 'text') { tx(a[0], a[1], d.text || '', {fill: d.color || ink, bold: true}); }
-    if (d === DR.draft || DR.tool === 'erase') P.forEach(p => el('circle', {cx: p[0], cy: p[1], r: 3.5, fill: css('--panel') || '#fff', stroke: col}, g)); });
+    else if (d.type === 'text') { const t = tx(a[0], a[1], d.text || '', {fill: d.color || ink, bold: true}); t.setAttribute('class', 'hitall'); if (d.fs) t.setAttribute('font-size', d.fs); }
+    else if (EXT.R[d.type]) { try { EXT.R[d.type]({g, d, P, W, H, col, lw, ln, tx, el, hexA, fmtP, fmtV, li: q => bIdx(q.t) + (q.d || 0), lgX: l => chart.timeScale().logicalToCoordinate(l), pY: v => main.priceToCoordinate(v), yP: v => main.coordinateToPrice(v), bars, UP, DN, ink, panel: css('--panel') || '#fff'}); } catch (e) { console.warn('draw', d.type, e); } }
+    if (d0 === DR.draft || DR.tool === 'erase' || k === DR.sel) P.forEach((p, h) => el('circle', {cx: p[0], cy: p[1], r: k === DR.sel ? 5 : 3.5, fill: css('--panel') || '#fff', stroke: col, 'stroke-width': 1.5, class: k === DR.sel ? 'hitall handle' : '', 'data-h': h}, g)); });
+  propBar();
 }
 function fpBucketRows(b, minPx) { const bucket = ofRows(b, b.fp, minPx), rows = new Map();
   b.fp.forEach(x => { const k = +(Math.floor(x[0] / bucket + 1e-9) * bucket).toFixed(4), r_ = rows.get(k) || [k, 0, 0, 0]; r_[1] += x[1]; r_[2] += x[2]; r_[3] += x[3]; rows.set(k, r_); });
@@ -372,37 +384,108 @@ function drawTPO(svg, W, H) {
   if (!ST.of.stats) ofNote(svg, H, `TPO ${minsUsed}m: each letter = one ${minsUsed}-minute period from 11:00 (A) · orange = POC · bright = 70% value area · black bar = initial balance (first hour) · magenta = open.${anyOrder ? ' Trade times missing: periods follow the contract order.' : ''}`);
 }
 function hexA(h, a) { if (!h || h[0] !== '#') return h; const n = h.length === 4 ? h.slice(1).split('').map(x => x + x).join('') : h.slice(1, 7); const v = parseInt(n, 16); return `rgba(${v >> 16 & 255},${v >> 8 & 255},${v & 255},${a})`; }
-const NEED = {trend: 2, ray: 2, hline: 1, vline: 1, rect: 2, channel: 3, fib: 2, measure: 2, long: 2, short: 2, text: 1, forecast: 2, bars: 3, ghost: 2, proj: 3, avwap: 1, vprofile: 2, prange: 2, drange: 2};
-const TOOL_GROUPS = {proj: [['Projection', [['long', '▲', 'Long Position'], ['short', '▼', 'Short Position'], ['forecast', '↗', 'Forecast'], ['bars', '⫶', 'Bars Pattern'], ['ghost', '⋰', 'Ghost Feed'], ['proj', '◔', 'Projection']]]],
-  volb: [['Volume-based', [['avwap', '〰', 'Anchored VWAP'], ['vprofile', '▥', 'Fixed Range Volume Profile']]]],
-  meas: [['Measurer', [['prange', '↕', 'Price Range'], ['drange', '↔', 'Date Range'], ['measure', '⇲', 'Date and Price Range']]]]};
-const TOOL_HINT = {bars: 'Bars pattern: click the first and last bar to copy, then where to place it', proj: 'Projection: click A, B, then C — the A→B move is projected from C', vprofile: 'Volume profile: click the first and last bar of the range', avwap: 'Anchored VWAP: click the anchor bar', ghost: 'Ghost feed: click the start and the end of the projected path', forecast: 'Forecast: click the start bar and the target'};
+const NDX = window.NIHDraw || {R: {}, GROUPS: {}, NEED: {}, ASK: {}, HINT: {}};
+const NEED = Object.assign({trend: 2, ray: 2, hline: 1, vline: 1, rect: 2, channel: 3, fib: 2, measure: 2, long: 2, short: 2, text: 1, forecast: 2, bars: 3, ghost: 2, proj: 3, avwap: 1, vprofile: 2, prange: 2, drange: 2}, NDX.NEED);
+const TOOL_GROUPS = NDX.GROUPS, ASK = NDX.ASK, OPT_TEXT = new Set(['pin', 'flag', 'arrowup', 'arrowdn']);
+const TOOL_HINT = Object.assign({bars: 'Bars pattern: click the first and last bar to copy, then where to place it', proj: 'Projection: click A, B, then C — the A→B move is projected from C', vprofile: 'Volume profile: click the first and last bar of the range', avwap: 'Anchored VWAP: click the anchor bar', ghost: 'Ghost feed: click the start and the end of the projected path', forecast: 'Forecast: click the start bar and the target', zoom: 'Zoom: drag across the bars you want to see'}, NDX.HINT);
+const grpItems = g => (TOOL_GROUPS[g] || []).flatMap(x => x[1]);
+const MAG_OPTS = [['weak', '🧲', 'Weak magnet (snaps when near open/high/low/close)'], ['strong', '🧲', 'Strong magnet (always snaps)'], ['off', '⊘', 'Magnet off']];
 function openFly(btn) { const f = $('#cxFly'), g = btn.dataset.g; if (!f.hidden && f.dataset.g === g) { f.hidden = true; return; }
-  f.dataset.g = g; f.innerHTML = TOOL_GROUPS[g].map(([h, items], i) => `${i ? '<hr>' : ''}<h6>${h}</h6>${items.map(([t, ic, l]) => `<button data-t="${t}" aria-pressed="${DR.tool === t}"><i>${ic}</i>${l}</button>`).join('')}`).join('');
-  const r = btn.getBoundingClientRect(); f.style.left = (r.right + 6) + 'px'; f.style.top = Math.max(8, Math.min(r.top - 6, innerHeight - 340)) + 'px'; f.hidden = false; }
-$('#cxFly').addEventListener('click', e => { const b = e.target.closest('button[data-t]'); if (!b) return; const g = $('#cxFly').dataset.g, it = TOOL_GROUPS[g][0][1].find(x => x[0] === b.dataset.t), gb = document.querySelector(`#cxTools .cx-grp[data-g="${g}"]`);
-  if (gb && it) { gb.textContent = it[1]; gb.title = it[2]; gb.dataset.t = it[0]; } $('#cxFly').hidden = true; setTool(b.dataset.t); if (TOOL_HINT[b.dataset.t]) toast(TOOL_HINT[b.dataset.t], 4500); });
+  f.dataset.g = g;
+  if (g === 'mag') f.innerHTML = `<h6>Magnet</h6>${MAG_OPTS.map(([m, ic, l]) => `<button data-m="${m}" aria-pressed="${(ST.magnet ? ST.mag : 'off') === m}"><i>${ic}</i>${l}</button>`).join('')}<hr><button data-m="ind" aria-pressed="${!!ST.snapInd}"><i>〽</i>Also snap to indicator lines</button>`;
+  else f.innerHTML = TOOL_GROUPS[g].map(([h, items], i) => `${i ? '<hr>' : ''}<h6>${h}</h6>${items.map(([t, ic, l]) => `<button data-t="${t}" aria-pressed="${DR.tool === t}"><i>${ic}</i>${l}</button>`).join('')}`).join('');
+  const r = btn.getBoundingClientRect(); f.hidden = false; f.style.left = (r.right + 6) + 'px'; f.style.top = Math.max(8, Math.min(r.top - 6, innerHeight - f.offsetHeight - 8)) + 'px'; }
+$('#cxFly').addEventListener('click', e => { const f = $('#cxFly'), m = e.target.closest('button[data-m]');
+  if (m) { const v = m.dataset.m; if (v === 'ind') ST.snapInd = !ST.snapInd; else if (v === 'off') ST.magnet = false; else { ST.magnet = true; ST.mag = v; } save(); magUi(); f.hidden = true; toast(!ST.magnet ? 'Magnet off' : `${ST.mag === 'strong' ? 'Strong' : 'Weak'} magnet${ST.snapInd ? ' · indicators too' : ''}`); return; }
+  const b = e.target.closest('button[data-t]'); if (!b) return; const g = f.dataset.g, it = grpItems(g).find(x => x[0] === b.dataset.t), gb = document.querySelector(`#cxTools .cx-grp[data-g="${g}"]`);
+  if (gb && it) { gb.textContent = it[1]; gb.title = it[2]; gb.dataset.t = it[0]; } f.hidden = true; setTool(b.dataset.t); if (TOOL_HINT[b.dataset.t]) toast(TOOL_HINT[b.dataset.t], 4500); });
 document.addEventListener('mousedown', e => { if (!e.target.closest('#cxFly') && !e.target.closest('.cx-grp')) $('#cxFly').hidden = true; });
-function setTool(t) { DR.tool = t; DR.draft = null; document.querySelectorAll('#cxTools [data-t]').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === t)); document.querySelectorAll('#cxTools .cx-grp').forEach(b => b.setAttribute('aria-pressed', TOOL_GROUPS[b.dataset.g][0][1].some(x => x[0] === t))); DR.svg.classList.toggle('active', t !== 'cursor'); DR.svg.classList.toggle('erase', t === 'erase'); queue(); }
-$('#cxTools').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.classList.contains('cx-grp')) { openFly(b); return; } if (b.dataset.t) setTool(b.dataset.t);
-  else if (b.id === 'cxClear') { if (DR.list.length) { DR.undo = DR.list; DR.list = []; dSave(); queue(); toast('Drawings removed (Ctrl+Z restores)'); } }
-  else if (b.id === 'cxMagnet') { ST.magnet = !ST.magnet; save(); b.setAttribute('aria-pressed', ST.magnet); toast(ST.magnet ? 'Magnet on' : 'Magnet off'); } });
+function magUi() { const b = $('#cxMagnet'); b.setAttribute('aria-pressed', !!ST.magnet); b.textContent = ST.magnet ? '🧲' : '⊘'; b.title = !ST.magnet ? 'Magnet off' : (ST.mag === 'strong' ? 'Strong magnet' : 'Weak magnet') + (ST.snapInd ? ' · indicators' : '');
+  $('#cxStay').setAttribute('aria-pressed', !!ST.stay); $('#cxLock').setAttribute('aria-pressed', !!ST.dlock); $('#cxLock').textContent = ST.dlock ? '🔒' : '🔓'; $('#cxHide').setAttribute('aria-pressed', !!ST.dhide); $('#cxHide').textContent = ST.dhide ? '🙈' : '👁'; }
+function setTool(t) { DR.tool = t; DR.draft = null; DR.zoomBox = null; if (t !== 'cursor') DR.sel = null;
+  document.querySelectorAll('#cxTools button[data-t]:not(.cx-grp)').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === t));
+  document.querySelectorAll('#cxTools .cx-grp[data-g]').forEach(b => { if (b.dataset.g !== 'mag') b.setAttribute('aria-pressed', grpItems(b.dataset.g).some(x => x[0] === t)); });
+  DR.svg.classList.toggle('active', t !== 'cursor'); DR.svg.classList.toggle('erase', t === 'erase'); DR.svg.classList.toggle('zoom', t === 'zoom'); queue(); }
+const afterDraw = e => { if (!ST.stay && !(e && e.shiftKey)) setTool('cursor'); else { DR.draft = null; queue(); } };
+$('#cxTools').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+  if (b.classList.contains('cx-grp')) { if (b.dataset.t && DR.tool !== b.dataset.t) { setTool(b.dataset.t); if (TOOL_HINT[b.dataset.t]) toast(TOOL_HINT[b.dataset.t], 4500); } openFly(b); return; }
+  if (b.dataset.t) { setTool(b.dataset.t); if (TOOL_HINT[b.dataset.t]) toast(TOOL_HINT[b.dataset.t], 3500); }
+  else if (b.id === 'cxClear') { if (DR.list.length) { if (ST.dlock || DR.list.some(d => d.lock)) { const keep = DR.list.filter(d => d.lock || ST.dlock); if (ST.dlock) { toast('Drawings are locked; unlock them first'); return; } DR.undo = DR.list; DR.list = keep; } else { DR.undo = DR.list; DR.list = []; } DR.sel = null; dSave(); queue(); toast('Drawings removed (Ctrl+Z restores)'); } }
+  else if (b.id === 'cxStay') { ST.stay = !ST.stay; save(); magUi(); toast(ST.stay ? 'Stay in drawing mode: on' : 'Stay in drawing mode: off'); }
+  else if (b.id === 'cxLock') { ST.dlock = !ST.dlock; save(); magUi(); queue(); toast(ST.dlock ? 'All drawings locked' : 'Drawings unlocked'); }
+  else if (b.id === 'cxHide') { ST.dhide = !ST.dhide; DR.sel = null; save(); magUi(); queue(); toast(ST.dhide ? 'Drawings hidden' : 'Drawings shown'); }
+  else if (b.id === 'cxZoomOut') { const ts = chart.timeScale(), r = ts.getVisibleLogicalRange(); if (r) { const w = r.to - r.from, c = (r.from + r.to) / 2; ts.setVisibleLogicalRange({from: c - w, to: c + w}); } } });
 const evXY = e => { const r = DR.svg.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-DR.svg.addEventListener('mousedown', e => { if (DR.tool === 'cursor') return; e.preventDefault(); const [x, y] = evXY(e);
-  if (DR.tool === 'erase') { const g = e.target.closest('g[data-i]'); if (g) { const i = +g.dataset.i; if (i < DR.list.length) { DR.list.splice(i, 1); dSave(); queue(); } } return; }
+const isLocked = d => !!(d && (d.lock || ST.dlock));
+function finishDraft(e) { const d = DR.draft; if (!d) return; DR.draft = null;
+  if (ASK[d.type]) { const P = d.pts[d.pts.length - 1]; askText(X(P), Y(P), ASK[d.type], '', v => { if (v === null || (!v && !OPT_TEXT.has(d.type))) { queue(); afterDraw(e); return; } d.text = v; DR.list.push(d); dSave(); afterDraw(e); queue(); }); return; }
+  DR.list.push(d); dSave(); afterDraw(e); queue(); }
+DR.svg.addEventListener('mousedown', e => { if (e.button !== 0) return; const [x, y] = evXY(e);
+  if (DR.tool === 'cursor') { const g = e.target.closest('g[data-i]'); if (!g) return; const k = +g.dataset.i; if (!(k < DR.list.length)) return; e.preventDefault(); e.stopPropagation();
+    DR.sel = k; const d = DR.list[k]; queue(); if (isLocked(d)) return; const h = e.target.dataset.h; DR.drag = {k, h: h === undefined ? null : +h, x0: x, y0: y, orig: d.pts.map(p => ({...p})), moved: false}; return; }
+  e.preventDefault();
+  if (DR.tool === 'erase') { const g = e.target.closest('g[data-i]'); if (g) { const i = +g.dataset.i; if (i < DR.list.length) { if (isLocked(DR.list[i])) { toast('That drawing is locked'); return; } DR.list.splice(i, 1); DR.sel = null; dSave(); queue(); } } return; }
+  if (DR.tool === 'zoom') { DR.zoomBox = [x, x]; queue(); return; }
   const pt = fromXY(x, y, true); if (!pt) return;
-  if (DR.tool === 'text') { textInput(x, y, pt); return; }
-  if (!DR.draft) { DR.draft = {type: DR.tool, pts: [pt], color: {fib: '#787b86', long: UP, short: DN, measure: '#2962ff'}[DR.tool] || '#2962ff'}; if (NEED[DR.tool] === 1) { DR.list.push(DR.draft); DR.draft = null; dSave(); if (!e.shiftKey) setTool('cursor'); queue(); return; } }
+  if (DR.tool === 'text') { askText(x, y, 'Text, then Enter', '', v => { if (v) { DR.list.push({type: 'text', pts: [pt], text: v, color: null}); dSave(); } afterDraw(e); queue(); }); return; }
+  if (DR.tool === 'image') { pickImage(x, y, pt, e); return; }
+  const need = NEED[DR.tool]; if (need === undefined) return;
+  if (!DR.draft) { DR.draft = {type: DR.tool, pts: [pt], color: {fib: '#787b86', long: UP, short: DN, measure: '#2962ff', arrowup: UP, arrowdn: DN, note: '#f5b700'}[DR.tool] || '#2962ff'}; if (need === 1) { finishDraft(e); return; } }
   else DR.draft.pts[DR.draft.pts.length - 1] = pt;
-  if (DR.draft.pts.length >= NEED[DR.tool]) { DR.list.push(DR.draft); DR.draft = null; dSave(); if (!e.shiftKey) setTool('cursor'); } else DR.draft.pts.push({...pt});
+  if (need && DR.draft.pts.length >= need) finishDraft(e); else DR.draft.pts.push({...pt});
   queue(); });
-DR.svg.addEventListener('mousemove', e => { if (!DR.draft) return; const [x, y] = evXY(e), pt = fromXY(x, y, true); if (pt) { DR.draft.pts[DR.draft.pts.length - 1] = pt; queue(); } });
+/* path / polyline: double-click (or Enter) finishes */
+function finishMulti(e) { const d = DR.draft; if (!d || NEED[d.type] !== 0) return; const same = (p, q) => p && q && p.t === q.t && Math.abs(p.p - q.p) < 1e-9 && (p.d || 0) === (q.d || 0);
+  d.pts.pop(); while (d.pts.length > 1 && same(d.pts[d.pts.length - 1], d.pts[d.pts.length - 2])) d.pts.pop(); if (d.pts.length < 2) { DR.draft = null; queue(); return; } finishDraft(e); }
+DR.svg.addEventListener('dblclick', e => { if (DR.draft && NEED[DR.draft.type] === 0) { e.preventDefault(); finishMulti(e); return; }
+  if (DR.tool !== 'cursor') return; const g = e.target.closest('g[data-i]'); if (!g) return; const k = +g.dataset.i, d = DR.list[k]; if (d && (d.type === 'text' || ASK[d.type])) editText(k); });
+DR.svg.addEventListener('mousemove', e => { const [x, y] = evXY(e); if (DR.zoomBox) { DR.zoomBox[1] = x; queue(); return; } if (!DR.draft) return; const pt = fromXY(x, y, true); if (pt) { DR.draft.pts[DR.draft.pts.length - 1] = pt; queue(); } });
+document.addEventListener('mousemove', e => { if (!DR.drag) return; const [x, y] = evXY(e), Dg = DR.drag, d = DR.list[Dg.k]; if (!d) return; const ts = chart.timeScale(), l0 = ts.coordinateToLogical(Dg.x0), l1 = ts.coordinateToLogical(x); if (l0 === null || l1 === null) return;
+  if (Dg.h !== null) { const r = fromXY(x, y, true); if (r) d.pts[Dg.h] = r; }
+  else { const dl = l1 - l0, dy = y - Dg.y0, n = bars.length; d.pts = Dg.orig.map(o => { const l = bIdx(o.t) + (o.d || 0) + dl; let i = Math.max(0, Math.min(n - 1, Math.round(l))); const yy = main.priceToCoordinate(o.p), p = yy === null ? null : main.coordinateToPrice(yy + dy); return {t: bars[i].t, d: Math.round((l - i) * 100) / 100, p: p === null ? o.p : +p.toFixed(4)}; }); }
+  Dg.moved = true; queue(); });
+document.addEventListener('mouseup', e => { if (DR.drag) { if (DR.drag.moved) dSave(); DR.drag = null; queue(); }
+  if (DR.zoomBox) { const [a, b] = DR.zoomBox, ts = chart.timeScale(); DR.zoomBox = null; if (Math.abs(b - a) > 6) { const l0 = ts.coordinateToLogical(Math.min(a, b)), l1 = ts.coordinateToLogical(Math.max(a, b)); if (l0 !== null && l1 !== null) ts.setVisibleLogicalRange({from: l0, to: l1}); } afterDraw(e); queue(); } });
+$('#cxChart').addEventListener('mousedown', () => { if (DR.sel !== null && DR.sel !== undefined) { DR.sel = null; queue(); } });
 DR.svg.addEventListener('wheel', e => { /* let the chart zoom while a tool is active */ DR.svg.style.pointerEvents = 'none'; clearTimeout(DR.wt); DR.wt = setTimeout(() => DR.svg.style.pointerEvents = '', 250); }, {passive: true});
-function textInput(x, y, pt) { const inp = document.createElement('input'); inp.className = 'cx-textin'; inp.placeholder = 'Note, then Enter'; const r = DR.svg.getBoundingClientRect(), w = $('.cx-chartwrap').getBoundingClientRect(); Object.assign(inp.style, {left: (r.left - w.left + x) + 'px', top: (r.top - w.top + y - 12) + 'px'}); $('.cx-chartwrap').appendChild(inp); inp.focus();
-  const done = ok => { if (ok && inp.value.trim()) { DR.list.push({type: 'text', pts: [pt], text: inp.value.trim()}); dSave(); } inp.remove(); setTool('cursor'); queue(); };
-  inp.onkeydown = e => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); e.stopPropagation(); }; inp.onblur = () => done(true); }
+function askText(x, y, ph, init, cb) { const multi = /note|table/i.test(ph), inp = document.createElement('input'); inp.className = 'cx-textin'; inp.placeholder = ph; inp.value = init || ''; if (multi) inp.style.minWidth = '260px';
+  const r = DR.svg.getBoundingClientRect(), w = $('.cx-chartwrap').getBoundingClientRect(); Object.assign(inp.style, {left: Math.min(r.left - w.left + x, w.width - 280) + 'px', top: (r.top - w.top + y - 12) + 'px'}); $('.cx-chartwrap').appendChild(inp); setTimeout(() => inp.focus(), 0);
+  let done = false; const end = ok => { if (done) return; done = true; const v = inp.value.trim(); inp.remove(); cb(ok ? v : null); };
+  inp.onkeydown = e => { if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); e.stopPropagation(); }; inp.onblur = () => end(true); inp.onmousedown = e => e.stopPropagation(); }
+function editText(k) { const d = DR.list[k]; if (!d || isLocked(d)) return; const p = d.pts[d.pts.length - 1]; askText(X(p), Y(p), ASK[d.type] || 'Text', d.text || '', v => { if (v !== null) { d.text = v; dSave(); } queue(); }); }
+function pickImage(x, y, pt, e) { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.setAttribute('data-lib', 'own');
+  inp.onchange = () => { const f = inp.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { const img = new Image(); img.onload = () => {
+      const sc = Math.min(1, 640 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      const src = cv.toDataURL(/png|gif|webp/.test(f.type) ? 'image/png' : 'image/jpeg', 0.85), w = Math.min(240, cv.width), h = w * cv.height / cv.width, p2 = fromXY(x + w, y + h, false); if (!p2) return;
+      if (src.length > 1.5e6) { toast('Image too large to keep; use a smaller one'); return; } DR.list.push({type: 'image', pts: [pt, p2], src}); dSave(); afterDraw(e); queue(); toast('Image added; drag the corner handle to resize'); }; img.src = rd.result; }; rd.readAsDataURL(f); };
+  inp.click(); }
+/* floating property bar for the selected drawing */
+const SWATCH = ['#2962ff', '#f23645', '#089981', '#ff9800', '#9c27b0', '#787b86', '#111111', '#f5b700'];
+function propBar() { let pb = $('#cxProp'); const d = DR.sel !== null && DR.sel !== undefined ? DR.list[DR.sel] : null;
+  if (!d || DR.tool !== 'cursor' || ST.dhide) { if (pb) pb.hidden = true; return; }
+  if (!pb) { pb = document.createElement('div'); pb.id = 'cxProp'; pb.className = 'cx-prop'; $('.cx-chartwrap').appendChild(pb); pb.addEventListener('mousedown', e => e.stopPropagation()); pb.addEventListener('click', propClick); }
+  const key = DR.sel + '|' + d.type + '|' + (d.color || '') + '|' + (d.w || '') + '|' + (d.dash || '') + '|' + !!d.lock + '|' + ST.dlock;
+  if (pb.dataset.k !== key) { pb.dataset.k = key; const hasText = d.type === 'text' || ASK[d.type];
+    pb.innerHTML = `<span class="cx-pname">${esc((grpItems('lines').concat(...Object.keys(TOOL_GROUPS).map(grpItems)).find(x => x[0] === d.type) || [0, 0, d.type])[2])}</span>
+      ${SWATCH.map(c => `<button class="sw${(d.color || '#2962ff') === c ? ' on' : ''}" data-c="${c}" style="background:${c}" title="${c}"></button>`).join('')}
+      <select data-a="w" title="Line width">${[1, 1.6, 2.5, 4].map(w => `<option value="${w}"${(d.w || 1.6) === w ? ' selected' : ''}>${w === 1.6 ? 2 : w === 2.5 ? 3 : w}px</option>`).join('')}</select>
+      <select data-a="dash" title="Line style"><option value="">━ Solid</option><option value="6 4"${d.dash === '6 4' ? ' selected' : ''}>╍ Dashed</option><option value="2 3"${d.dash === '2 3' ? ' selected' : ''}>┅ Dotted</option></select>
+      ${hasText ? '<button data-a="text" title="Edit text">✎</button>' : ''}${d.type === 'text' ? '<button data-a="big" title="Bigger text">A+</button><button data-a="small" title="Smaller text">A−</button>' : ''}
+      <button data-a="lock" title="${d.lock ? 'Unlock' : 'Lock'} this drawing">${d.lock ? '🔒' : '🔓'}</button><button data-a="clone" title="Clone">⧉</button><button data-a="del" title="Delete (Del)">🗑</button>`;
+    pb.querySelectorAll('select').forEach(s => s.onchange = () => { if (isLocked(d)) return; if (s.dataset.a === 'w') d.w = +s.value; else d.dash = s.value || undefined; dSave(); queue(); }); }
+  const P = d.pts.map(p => [X(p), Y(p)]).filter(p => p[0] !== null && p[1] !== null); if (!P.length || !DR.box) { pb.hidden = true; return; }
+  const x = Math.min(...P.map(p => p[0])), y = Math.min(...P.map(p => p[1])); pb.hidden = false; const wrap = $('.cx-chartwrap').getBoundingClientRect(), bx = DR.box.left, by = DR.box.top;
+  pb.style.left = Math.max(4, Math.min(bx + x, wrap.width - pb.offsetWidth - 8)) + 'px'; pb.style.top = Math.max(4, by + y - pb.offsetHeight - 14) + 'px'; }
+function propClick(e) { const b = e.target.closest('button'); if (!b) return; const k = DR.sel, d = DR.list[k]; if (!d) return; const a = b.dataset.a;
+  if (a === 'lock') { d.lock = !d.lock; dSave(); queue(); return; }
+  if (isLocked(d) && a !== 'clone') { toast('Unlock the drawing first'); return; }
+  if (b.dataset.c) d.color = b.dataset.c;
+  else if (a === 'text') { editText(k); return; } else if (a === 'big') d.fs = Math.min(40, (d.fs || 12) + 2); else if (a === 'small') d.fs = Math.max(8, (d.fs || 12) - 2);
+  else if (a === 'clone') { const c = JSON.parse(JSON.stringify(d)); c.lock = false; const ts = chart.timeScale(), sp = 12 / Math.max(1, ts.options().barSpacing); c.pts = c.pts.map(p => ({...p, d: Math.round(((p.d || 0) + sp) * 100) / 100})); DR.list.push(c); DR.sel = DR.list.length - 1; }
+  else if (a === 'del') { DR.list.splice(k, 1); DR.sel = null; }
+  dSave(); queue(); }
 $('#cxUndo').onclick = undo;
-function undo() { if (DR.draft) DR.draft = null; else if (DR.undo) { DR.list = DR.undo; DR.undo = null; } else DR.list.pop(); dSave(); queue(); }
+function undo() { DR.sel = null; if (DR.draft) DR.draft = null; else if (DR.undo) { DR.list = DR.undo; DR.undo = null; } else DR.list.pop(); dSave(); queue(); }
 ['mousemove', 'mouseup', 'wheel', 'touchmove'].forEach(ev => $('#cxChart').addEventListener(ev, queue, {passive: true}));
 new ResizeObserver(() => { layoutLegends(); queue(); }).observe($('#cxChart'));
 
@@ -449,7 +532,7 @@ function wl() { segPress('#wlF', WL.f); let r = D.snap.filter(x => (!WL.q || x.s
 /* ------------------------------ toolbar ------------------------------ */
 function segPress(sel, v) { document.querySelectorAll(sel + ' button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); }
 function setSym(s, fresh = true) { if (!s) return; SYM = s; $('#cxSymTxt').textContent = s; document.title = `${s} · Chart · Nepal Information Hub`; if (decodeURIComponent(location.hash.slice(1)) !== s) history.replaceState(null, '', '#' + encodeURIComponent(s));
-  LS.set('nih-chart-sym', s); DR.list = LS.get(dKey(), []); DR.draft = null; DR.undo = null; build(!fresh); side(); }
+  LS.set('nih-chart-sym', s); DR.list = LS.get(dKey(), []); DR.draft = null; DR.undo = null; DR.sel = null; build(!fresh); side(); }
 $('#cxSym').onclick = () => symDlg('Symbol search', '', setSym);
 $('#cxTf').onclick = e => { const b = e.target.closest('button'); if (!b) return; ST.tf = b.dataset.v; save(); segPress('#cxTf', ST.tf); build(false); side(); };
 $('#cxType').onchange = e => { ST.type = e.target.value; save(); build(); };
@@ -475,8 +558,10 @@ $('#cxShot').onclick = async () => { const cv = chart.takeScreenshot(true), sc =
   try { const s = new XMLSerializer().serializeToString(DR.svg).replace('<svg', `<svg xmlns="${NS}"`), img = new Image(); await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s); }); g.drawImage(img, DR.box.left * sc, (DR.box.top + 34) * sc, DR.box.width * sc, DR.box.height * sc); } catch (e) {}
   const a = document.createElement('a'); a.download = `${SYM}_${ST.tf}_${b ? b.t : ''}.png`; a.href = out.toDataURL('image/png'); a.click(); toast('Snapshot saved'); };
 document.addEventListener('keydown', e => { const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
-  if (e.key === 'Escape') { if (!$('#cxModal').hidden) closeDlg(); else setTool('cursor'); return; }
+  if (e.key === 'Escape') { if (!$('#cxModal').hidden) closeDlg(); else { DR.sel = null; setTool('cursor'); } return; }
   if (typing || !$('#cxModal').hidden) return;
+  if (e.key === 'Enter' && DR.draft && NEED[DR.draft.type] === 0) { e.preventDefault(); DR.draft.pts.push({...DR.draft.pts[DR.draft.pts.length - 1]}); finishMulti(e); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && DR.sel !== null && DR.sel !== undefined && DR.list[DR.sel]) { e.preventDefault(); if (isLocked(DR.list[DR.sel])) { toast('That drawing is locked'); return; } DR.undo = DR.list.slice(); DR.list.splice(DR.sel, 1); DR.sel = null; dSave(); queue(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
   if (e.key === '/') { e.preventDefault(); indDlg(); return; }
   if (e.altKey && e.key.toLowerCase() === 't') { setTool('trend'); return; } if (e.altKey && e.key.toLowerCase() === 'h') { setTool('hline'); return; } if (e.altKey && e.key.toLowerCase() === 'f') { setTool('fib'); return; }
@@ -485,12 +570,12 @@ window.addEventListener('hashchange', () => { const h = decodeURIComponent(locat
 
 /* ------------------------------ boot + live refresh ------------------------------ */
 (async () => {
-  await loadData(); segPress('#cxTf', ST.tf); segPress('#cxScale', ST.scale); $('#cxType').value = ST.type; ofUi(); $('#cxMagnet').setAttribute('aria-pressed', ST.magnet);
+  await loadData(); segPress('#cxTf', ST.tf); segPress('#cxScale', ST.scale); $('#cxType').value = ST.type; ofUi(); magUi();
   if (!D.syms.length) { $('#cxEmpty').hidden = false; $('#cxEmpty').innerHTML = '<div><h2>No market data yet</h2><p>Publish price data from the admin dashboard (Data › Stock market data), then reload this tab.</p></div>'; return; }
   const h = decodeURIComponent(location.hash.slice(1)).toUpperCase(), s = D.bars.has(h) ? h : D.bars.has(LS.get('nih-chart-sym', '')) ? LS.get('nih-chart-sym', '') : D.syms[0];
   setSym(s); if (h && !D.bars.has(h)) toast(`${h} not found in the published data; showing ${s}`, 4000);
   if (D.mode === 'server') setInterval(async () => { try { const [a, b] = await Promise.all([fetch('api/db/version', {cache: 'no-store'}).then(r => r.json()), fetch('api/market/version', {cache: 'no-store'}).then(r => r.json())]);
     if (`${a.version}|${b.version}` !== D.ver) { await loadData(); build(true); side(); toast('New data published; chart updated'); } } catch (e) {} }, 60000);
 })();
-window.NIHChart = {get chart() { return chart; }, get sym() { return SYM; }, setSym, ST, D, DR, build};
+window.NIHChart = {get chart() { return chart; }, get sym() { return SYM; }, setSym, ST, D, DR, build, dlg, closeDlg, save, toast};
 })();

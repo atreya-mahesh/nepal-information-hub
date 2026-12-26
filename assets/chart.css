@@ -103,3 +103,42 @@ body.chartpage{margin:0;height:100vh;display:flex;flex-direction:column;overflow
 .cx-ddm[hidden]{display:none}
 .cx-oftip{position:absolute;z-index:20;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.15);padding:8px 10px;font:12px var(--mono,monospace);line-height:1.5}
 .cx-oftip[hidden]{display:none}
+/* drawing hit areas: selectable in cursor mode without blocking chart panning elsewhere */
+.cx-draw .hit,.cx-draw .hitall{pointer-events:visiblePainted;cursor:pointer}
+.cx-draw .hitall{pointer-events:all}
+.cx-draw .locked .hit,.cx-draw .locked .hitall{cursor:default}
+.cx-draw .handle{cursor:move}
+.cx-draw.zoom{cursor:zoom-in}
+.cx-fly button[data-m] i{font-style:normal}
+.cx-prop{position:absolute;z-index:6;display:flex;align-items:center;gap:4px;padding:4px 6px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.16);font-size:12px;white-space:nowrap}
+.cx-prop .cx-pname{font-weight:600;margin-right:4px;color:var(--ink-2)}
+.cx-prop .sw{width:16px;height:16px;border-radius:50%;border:2px solid transparent;padding:0;cursor:pointer}
+.cx-prop .sw.on{border-color:var(--ink)}
+.cx-prop button:not(.sw){border:0;background:none;cursor:pointer;padding:3px 5px;border-radius:5px;color:var(--ink)}
+.cx-prop button:not(.sw):hover{background:var(--panel-2)}
+.cx-prop select{font:12px var(--sans);padding:2px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink)}
+/* Python scripts */
+.cx-pybtn{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;margin:10px 0 4px;padding:10px 12px;border:1px dashed var(--accent);border-radius:8px;background:var(--accent-soft);color:var(--ink);cursor:pointer;font:inherit;text-align:left}
+.cx-pybtn span{font-size:12px;color:var(--ink-2)}
+.cx-dlg.wide{width:min(1180px,96vw);max-height:88vh}
+.py-ed{display:flex;gap:12px;min-height:0;height:min(72vh,720px)}
+.py-side{width:210px;flex:none;overflow:auto;border-right:1px solid var(--line);padding-right:10px}
+.py-side h6{margin:14px 0 6px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
+.py-side button{display:block;width:100%;text-align:left;border:0;background:none;padding:6px 8px;border-radius:6px;cursor:pointer;font:inherit;font-size:13px;color:var(--ink)}
+.py-side button:hover{background:var(--panel-2)}
+.py-side button.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.py-side button.pri,.py-top button.pri{background:var(--accent);color:#fff;text-align:center;font-weight:600}
+.py-side small{color:var(--ink-3);font-weight:400}
+.py-dim{color:var(--ink-3);font-size:12px}
+.py-main{flex:1;display:flex;flex-direction:column;min-width:0;gap:8px}
+.py-top{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.py-top input{flex:1;min-width:160px}
+.py-top button{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:6px 10px;cursor:pointer;font:inherit;font-size:13px}
+.py-top button.pri{border-color:var(--accent)}
+.py-help{font-size:12.5px;line-height:1.6;background:var(--panel-2);border-radius:8px;padding:10px 12px}
+.py-help code{font-family:var(--mono,monospace);font-size:12px;background:var(--panel);padding:0 3px;border-radius:3px}
+.py-code{flex:1;display:flex;min-height:160px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel)}
+.py-code pre{margin:0;padding:10px 8px;width:34px;flex:none;text-align:right;color:var(--ink-3);background:var(--panel-2);font:13px/1.55 var(--mono,monospace);overflow:hidden;user-select:none}
+.py-code textarea{flex:1;border:0;outline:0;resize:none;padding:10px;font:13px/1.55 var(--mono,monospace);background:transparent;color:var(--ink);tab-size:4;white-space:pre;overflow:auto}
+.py-out{height:120px;flex:none;overflow:auto;border-radius:8px;background:#111;color:#ddd;font:12px/1.5 var(--mono,monospace);padding:8px 10px;white-space:pre-wrap}
+.py-out .err{color:#ff6b6b}.py-out .ok{color:#5fd38d}
