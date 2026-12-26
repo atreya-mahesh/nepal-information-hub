@@ -61,7 +61,7 @@ const uid = p => (p || 'x') + Date.now().toString(36) + Math.random().toString(3
 
 /* ------------------------------ site config: menus, pages, brand ------------------------------ */
 const BUILTIN = {ov: 'Overview', real: 'Growth & output', demo: 'Demographics', px: 'Prices & wages', ext: 'External sector', fis: 'Public finance', bank: 'Banking & money', pay: 'Digital payments', 'gx-px': 'Gold, silver & fuel', 'gx-data': 'Other datasets', 'gx-ins': 'Insurance', 'gx-health': 'Health',
-  'stk-market': 'Market overview', 'stk-ta': 'Technical', 'stk-fa': 'Fundamental', 'stk-val': 'Valuation', 'stk-rep': 'Annual reports', 'stk-broker': 'Broker analysis', 'stk-notice': 'Notices',
+  'stk-market': 'Market overview', 'stk-ta': 'Technical', 'stk-fa': 'Fundamental', 'stk-risk': 'Risk & Portfolio', 'stk-val': 'Valuation', 'stk-rep': 'Annual reports', 'stk-broker': 'Broker analysis', 'stk-notice': 'Notices',
   blog: 'Blog', articles: 'Articles', datalib: 'Data library', about: 'About Us', ind: 'Indicator explorer', analysis: 'Data analysis', study: 'Research workflow', quant: 'Quant lab', opt: 'Optimization lab', sem: 'Factor & SEM', cmp: 'Compare', news: 'News & sentiment', fg: 'Fear & Greed', ws: 'Research workspace', svy: 'Participate in a survey', enum: 'Apply as an enumerator', sbuild: 'Survey builder', alab: 'Research lab members & surveys', afund: 'Company data review', adocs: 'Company sites & documents', afin: 'Financials from Google Sheets', dval: 'Detailed valuation models', esent: 'Earnings call sentiment', rebal: 'Portfolio rebalancing assistant', forensic: 'Forensic accounting screen'};
 const WS_KEYS = ['analysis', 'study', 'quant', 'opt', 'sem', 'sbuild', 'dval', 'esent', 'rebal', 'forensic'];   // opened from the Research workspace (members only)
 const MACRO_KEYS = ['real', 'demo', 'px', 'ext', 'fis', 'bank', 'pay', 'gx-px', 'gx-data', 'gx-ins', 'gx-health'];
@@ -69,7 +69,7 @@ const GROUP_IDS = ['macro', 'stock', 'pubs', 'lab'];
 const DEFAULT_MENU = () => [
   {id: 'ov', key: 'ov'},
   {id: 'macro', label: 'Macroeconomic Indicators', children: MACRO_KEYS.map(k => ({id: k, key: k}))},
-  {id: 'stock', label: 'Stock market', children: ['stk-market', 'stk-ta', 'stk-fa', 'stk-broker', 'news', 'fg', 'stk-notice'].map(k => ({id: k, key: k}))},
+  {id: 'stock', label: 'Stock market', children: ['stk-market', 'stk-ta', 'stk-fa', 'stk-risk', 'stk-broker', 'news', 'fg', 'stk-notice'].map(k => ({id: k, key: k}))},
   {id: 'pubs', label: 'Research & Publications', children: [{id: 'blog', key: 'blog'}, {id: 'articles', key: 'articles'}, {id: 'datalib', key: 'datalib'}]},
   {id: 'lab', label: 'Research lab', tool: true, children: ['ind', 'ws', 'svy', 'enum', 'cmp'].map(k => ({id: k, key: k}))},
   {id: 'about', key: 'about'}];

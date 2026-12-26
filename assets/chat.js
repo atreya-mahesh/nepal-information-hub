@@ -86,6 +86,7 @@ const CHAT_NAV = {
   'stk-market': 'nepse market overview index stock stocks share shares sharebazar bazar turnover gainers losers bull bear sector subindex today close',
   'stk-ta': 'technical chart charts candlestick candle rsi macd moving average support resistance rrg rotation indicator',
   'stk-fa': 'fundamental fundamentals company companies ticker eps pe p/e book value bvps dividend lavansh financials ratio ratios valuation annual report quarterly report profit peer shareholding hydro bank microfinance',
+  'stk-risk': 'risk sharpe sortino calmar drawdown efficient frontier portfolio optimise optimize optimiser weights volatility max sharpe monte carlo',
   'stk-broker': 'broker brokers floorsheet floor sheet buyer seller holding',
   news: 'news khabar samachar headline headlines sentiment media',
   fg: 'fear greed mood dar lobh sentiment index',

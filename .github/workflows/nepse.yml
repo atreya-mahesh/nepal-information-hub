@@ -1,11 +1,13 @@
-# NEPSE prices, volume, indices and (after the close) floorsheet / broker data.
-# Runs every hour from 11:00 to 15:00 Nepal time, Sunday to Friday, and on demand
-# (Actions tab > NEPSE update > Run workflow, or the button in the admin dashboard).
-# Nepal = UTC+5:45, so 11:15-15:15 NPT = 05:30-09:30 UTC.
+# NEPSE prices, volume, indices and floorsheet / broker data, once a day after the close.
+# Runs at 15:30 Nepal time (NEPSE closes at 15:00), Sunday to Thursday, with a second try at 16:30
+# in case GitHub starts the first one late or NEPSE is slow; that one commits nothing if the data is unchanged.
+# Also on demand: Actions tab > NEPSE update > Run workflow, or the button in the admin dashboard.
+# Nepal = UTC+5:45, so 15:30 NPT = 09:45 UTC and 16:30 NPT = 10:45 UTC.
 name: NEPSE update
 on:
   schedule:
-    - cron: "30 5-9 * * 0-5"
+    - cron: "45 9 * * 0-4"
+    - cron: "45 10 * * 0-4"
   workflow_dispatch:
     inputs:
       date:
