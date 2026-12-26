@@ -1,4 +1,5 @@
 /* Stock market › Risk & Portfolio.
+   3. Future simulation: geometric Brownian motion fitted to each stock / portfolio, fan chart, VaR, chance of loss and of a target.
    1. Risk-adjusted ranking: for a handful of tickers, daily returns from the NEPSE closes → annualised return and volatility,
       Sharpe, Sortino, Calmar, maximum drawdown and how long it took to recover, ranked side by side (no eyeballing equity curves:
       a smoother path with a lower return often wins over the long run).
@@ -7,7 +8,7 @@
       (in the cloud, and exactly by the optimiser in fin-core.js).
    All on the dates every chosen ticker traded, NEPSE year = 240 sessions. Uses priceSeries (stock.js), FIN (fin-core.js). */
 'use strict';
-const RP2 = {syms: null, per: 240, rf: null, n: 5000, maxW: 1, rank: 'sharpe', res: null};
+const RP2 = {syms: null, per: 240, rf: null, n: 5000, maxW: 1, rank: 'sharpe', res: null, g: {subj: 0, H: 240, paths: 2000, amt: 100000, tgt: 20}};
 const RP2_PER = [[120, '6 months'], [240, '1 year'], [720, '3 years'], [1200, '5 years'], [0, 'All']];
 const RP2_COLS = [['cagr', 'Annual return', 'p'], ['vol', 'Volatility', 'p'], ['sharpe', 'Sharpe', 'n'], ['sortino', 'Sortino', 'n'], ['calmar', 'Calmar', 'n'], ['mdd', 'Max drawdown', 'p'], ['rec', 'Recovery (days)', 'd'], ['dddur', 'Longest drawdown (days)', 'd'], ['pos', 'Up days', 'p'], ['worst', 'Worst day', 'p']];
 const RP2_LOWBAD = {vol: 1, dddur: 1, rec: 1};   // smaller is better
@@ -102,7 +103,8 @@ function rp2Draw() {
       <div class="grid2" style="margin-top:12px">${[['★ Maximum Sharpe', ms, cs.ms], ['◆ Minimum volatility', mv, cs.mv]].map(([l, p, c]) => `<div><h3>${l}</h3><p class="sub">Expected return ${f(p.ret, 'p')} (average × 240; the ranking above shows the compounded return) · volatility ${f(p.vol, 'p')} · Sharpe <b>${f(p.sh)}</b>${R.opt ? ` (best random dot: ${f(c.sh)})` : ''}</p>
         <div class="tw"><table class="tbl"><thead><tr><th class="txt">Stock</th><th>Weight</th><th></th></tr></thead><tbody>${wt(p).map(x => `<tr><td class="txt">${esc(x.s)}</td><td class="num">${fmt(x.w * 100, 1)}%</td><td style="width:45%"><div style="height:8px;border-radius:4px;background:${t.s[0]};width:${Math.min(100, x.w * 100)}%"></div></td></tr>`).join('')}</tbody></table></div></div>`).join('')}</div>
       <details class="panel"><summary>Correlation between the stocks</summary><div class="tw"><table class="tbl"><thead><tr><th></th>${R.S.map(s => `<th>${esc(s)}</th>`).join('')}</tr></thead><tbody>${R.S.map((s, i) => `<tr><td class="txt"><b>${esc(s)}</b></td>${R.corr[i].map((c, j) => `<td class="num" style="background:rgba(${c > 0 ? '220,38,38' : '22,163,74'},${i === j ? 0 : Math.abs(c) * 0.35})">${fmt(c, 2)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>
-      <p class="sub">The optimiser uses past average returns, which are noisy: small changes in the period can move the weights a lot. Use it to see the trade-off, not as a forecast.</p></div>`;
+      <p class="sub">The optimiser uses past average returns, which are noisy: small changes in the period can move the weights a lot. Use it to see the trade-off, not as a forecast.</p></div>
+    <div class="card wide" id="rpGbm"></div>`;
   host.querySelectorAll('th[data-k]').forEach(th => th.onclick = () => { RP2.rank = th.dataset.k; rp2Draw(); });
   const L = R.dates, lines = R.st.map((s, i) => line(s.sym, s.curve, t.s[i % 8], {borderWidth: 1.3})), pl = R.ports[0] ? [line(R.ports[0].sym, R.ports[0].curve, t.ink, {borderWidth: 2.2, borderDash: [5, 3]})] : [];
   mk('rpC1', {type: 'line', data: {labels: L, datasets: [...lines, ...pl]}, options: {plugins: {tooltip: tip('', 1)}, scales: {x: xCat(8)}}});
@@ -116,6 +118,56 @@ function rp2Draw() {
     {label: '◆ Min volatility', data: [{x: mv.vol * 100, y: mv.ret * 100}], pointStyle: 'rectRot', pointRadius: 9, backgroundColor: t.s[0]}]},
     options: {animation: false, parsing: false, plugins: {tooltip: {callbacks: {label: c => { const r = c.raw; return r.n ? ` ${r.n}: risk ${fmt(r.x, 1)}%, return ${fmt(r.y, 1)}%` : ` ${c.dataset.label}: risk ${fmt(r.x, 1)}%, return ${fmt(r.y, 1)}%${isNum(r.s) ? ', Sharpe ' + fmt(r.s, 2) : ''}`; }}}},
       scales: {x: {type: 'linear', title: {display: true, text: 'Volatility (% a year)'}}, y: {title: {display: true, text: 'Expected return (% a year, arithmetic)'}}}}});
+  rp2Gbm();
+}
+/* ---------- 3. future simulation: geometric Brownian motion, dS = μS dt + σS dW ----------
+   μ and σ from the daily log returns of the period; ln S(T) is normal with mean ln S0 + (μ − σ²/2)T and variance σ²T,
+   so the comparison table is exact (lognormal); the chosen subject is also simulated path by path for the fan chart. */
+function rp2Ncdf(x) { const t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989422804 * Math.exp(-x * x / 2), p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; }
+function rp2Rng(seed) { let a = seed >>> 0; const u = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  let spare = null; return () => { if (spare != null) { const v = spare; spare = null; return v; } let x, y, r; do { x = 2 * u() - 1; y = 2 * u() - 1; r = x * x + y * y; } while (!r || r >= 1); const f = Math.sqrt(-2 * Math.log(r) / r); spare = y * f; return x * f; }; }
+function rp2Fit(r) { const l = r.map(x => Math.log(1 + x)), n = l.length, m = l.reduce((a, b) => a + b, 0) / n, sd = Math.sqrt(l.reduce((a, b) => a + (b - m) ** 2, 0) / (n - 1));
+  return {m: m * 240, sig: sd * Math.sqrt(240), mu: m * 240 + sd * sd * 240 / 2}; }   // m = drift of ln S, μ = m + σ²/2
+function rp2Lognorm(F, T, S0, g) { const a = F.m * T, b = F.sig * Math.sqrt(T), z95 = 1.6448536, z99 = 2.3263479;
+  return {median: S0 * Math.exp(a), mean: S0 * Math.exp(F.mu * T), pLoss: rp2Ncdf(-a / b), var95: S0 * (1 - Math.exp(a - z95 * b)), var99: S0 * (1 - Math.exp(a - z99 * b)), pTgt: 1 - rp2Ncdf((Math.log(1 + g) - a) / b), p5: S0 * Math.exp(a - z95 * b), p95: S0 * Math.exp(a + z95 * b)}; }
+function rp2Gbm() {
+  const R = RP2.res, G = RP2.g, host = $('#rpGbm'); if (!R || !host) return;
+  const subs = [...R.ports.map(p => ({name: p.sym, r: p.r})), ...R.st.map(s => ({name: s.sym, r: s.r}))]; G.subj = Math.min(G.subj, subs.length - 1);
+  const t = T(), f0 = v => isNum(v) ? fmt(v, 0) : '–', fp = v => isNum(v) ? fmt(v * 100, 1) + '%' : '–', T_ = G.H / 240, g = G.tgt / 100;
+  host.innerHTML = `<div class="chead"><div><h2>3. Future simulation (geometric Brownian motion)</h2><p class="sub">dS = μS dt + σS dW, with μ and σ from the daily log returns of the same period. It shows the range of outcomes if the past drift and volatility simply continued; real NEPSE prices have fatter tails, daily price limits and changing volatility, so the extremes are likely understated.</p></div></div>
+    <div class="form" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))"><label>Simulate<select id="rgS">${subs.map((x, i) => `<option value="${i}" ${i === G.subj ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+      <label>Horizon<select id="rgH">${[[60, '3 months'], [120, '6 months'], [240, '1 year'], [480, '2 years'], [720, '3 years']].map(([v, l]) => `<option value="${v}" ${v === G.H ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label>Paths<select id="rgP">${[500, 2000, 5000, 10000].map(v => `<option ${v === G.paths ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label>Amount invested (Rs)<input id="rgA" type="number" min="1" value="${G.amt}"></label><label>Target gain (%)<input id="rgT" type="number" step="1" value="${G.tgt}"></label></div>
+    <div class="kpis" id="rgK" style="margin-top:12px"></div>
+    <div class="grid2"><div><h3>Price fan: 5-95% and 25-75% bands, median, 20 sample paths</h3><div class="cv" style="height:340px"><canvas id="rgC1"></canvas></div></div><div><h3>Value at the end of the horizon</h3><div class="cv" style="height:340px"><canvas id="rgC2"></canvas></div></div></div>
+    <h3>All of them over ${G.H} sessions (exact lognormal figures)</h3><div class="tw" id="rgTbl"></div>`;
+  const rerun = () => { G.subj = +$('#rgS').value; G.H = +$('#rgH').value; G.paths = +$('#rgP').value; G.amt = Math.max(1, +$('#rgA').value || 100000); G.tgt = +$('#rgT').value || 0; rp2Gbm(); };
+  ['#rgS', '#rgH', '#rgP', '#rgA', '#rgT'].forEach(id => { $(id).onchange = rerun; });
+  /* the chosen one, path by path */
+  const S = subs[G.subj], F = rp2Fit(S.r), S0 = G.amt, H = G.H, N = G.paths, dt = 1 / 240, drift = F.m * dt, vol = F.sig * Math.sqrt(dt), z = rp2Rng(20261226 + G.subj * 7919 + H);
+  const pct = [0.05, 0.25, 0.5, 0.75, 0.95], band = pct.map(() => new Float64Array(H + 1)), col = new Float64Array(N), fin = new Float64Array(N), samp = [];
+  const cur = new Float64Array(N).fill(S0); for (let k = 0; k <= H; k++) { if (k) for (let p = 0; p < N; p++) cur[p] *= Math.exp(drift + vol * z());
+    if (k % Math.max(1, Math.floor(H / 120)) === 0 || k === H) { col.set(cur); col.sort(); pct.forEach((q, i) => { band[i][k] = col[Math.min(N - 1, Math.floor(q * (N - 1)))]; }); } }
+  fin.set(cur); for (let s2 = 0; s2 < 20; s2++) { const rr = rp2Rng(99 + s2 + G.subj * 31), path = [S0]; let v = S0; for (let k = 1; k <= H; k++) { v *= Math.exp(drift + vol * rr()); path.push(v); } samp.push(path); }
+  const sorted = Array.from(fin).sort((a, b) => a - b), q = p => sorted[Math.min(N - 1, Math.floor(p * (N - 1)))], loss = sorted.filter(x => x < S0).length / N, hit = sorted.filter(x => x >= S0 * (1 + g)).length / N;
+  const v95 = S0 - q(0.05), tail = sorted.slice(0, Math.max(1, Math.floor(0.05 * N))), es95 = S0 - tail.reduce((a, b) => a + b, 0) / tail.length, L = rp2Lognorm(F, T_, S0, g);
+  kpis('#rgK', [{k: 'Median value', v: 'Rs ' + f0(q(0.5)), chip: fp(q(0.5) / S0 - 1)}, {k: 'Mean value (Itô)', v: 'Rs ' + f0(sorted.reduce((a, b) => a + b, 0) / N), chip: 'formula S₀e^(μT): ' + f0(L.mean)}, {k: 'Chance of a loss', v: fp(loss), dir: loss > 0.5 ? 'dn' : 'up'},
+    {k: 'VaR 95% (loss)', v: v95 > 0 ? 'Rs ' + f0(v95) : 'no loss', chip: v95 > 0 ? fp(v95 / S0) : 'even the 5th percentile gains'}, {k: 'Expected shortfall 95%', v: 'Rs ' + f0(es95), chip: 'average of the worst 5%'}, {k: `Chance of +${fmt(G.tgt, 0)}% or more`, v: fp(hit)}]);
+  const xs = Array.from({length: H + 1}, (_, k) => k), keep = xs.filter(k => band[0][k] > 0 || k === 0), lab = keep.map(k => k === 0 ? 'now' : k + 'd');
+  const bd = i => keep.map(k => k === 0 ? S0 : band[i][k]);
+  mk('rgC1', {type: 'line', data: {labels: lab, datasets: [
+    ...samp.map(pth => ({label: '', data: keep.map(k => pth[k]), borderColor: 'rgba(120,120,120,.18)', borderWidth: 1, pointRadius: 0})),
+    {label: '95th', data: bd(4), borderColor: t.s[0], borderWidth: 1, pointRadius: 0, fill: false}, {label: '5th', data: bd(0), borderColor: t.s[0], borderWidth: 1, pointRadius: 0, fill: '-1', backgroundColor: 'rgba(37,99,235,.10)'},
+    {label: '75th', data: bd(3), borderColor: t.s[0], borderWidth: 1, pointRadius: 0, fill: false}, {label: '25th', data: bd(1), borderColor: t.s[0], borderWidth: 1, pointRadius: 0, fill: '-1', backgroundColor: 'rgba(37,99,235,.18)'},
+    {label: 'Median', data: bd(2), borderColor: t.ink, borderWidth: 2.2, pointRadius: 0}, {label: 'Amount invested', data: keep.map(() => S0), borderColor: t.crit, borderDash: [5, 4], borderWidth: 1.3, pointRadius: 0}]},
+    options: {animation: false, plugins: {legend: {labels: {filter: it => !!it.text}}, tooltip: {filter: it => !!it.dataset.label, callbacks: {label: c => ` ${c.dataset.label}: Rs ${fmt(c.parsed.y, 0)}`}}}, scales: {x: {ticks: {maxTicksLimit: 8}}, y: {min: 0, max: Math.max(...bd(4)) * 1.15}}}});   /* sample paths beyond the 95% band are cut, not the band */
+  const lo = q(0.005), hi = q(0.995), B = 40, w = (hi - lo) / B || 1, hist = new Array(B).fill(0); sorted.forEach(x => { if (x >= lo && x <= hi) hist[Math.min(B - 1, Math.floor((x - lo) / w))]++; });
+  mk('rgC2', {type: 'bar', data: {labels: hist.map((_, i) => fmtBig(lo + (i + 0.5) * w)), datasets: [bar('Paths', hist, hist.map((_, i) => lo + (i + 0.5) * w < S0 ? t.crit : t.good))]},
+    options: {animation: false, plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => ` ${c.parsed.y} paths (${fmt(c.parsed.y / N * 100, 1)}%)`}}}, scales: {x: {grid: {display: false}, ticks: {maxTicksLimit: 8}}}}});
+  $('#rgTbl').innerHTML = `<table class="tbl"><thead><tr><th class="txt"></th><th>μ (a year)</th><th>σ (a year)</th><th>Median value</th><th>5-95% range</th><th>Chance of a loss</th><th>VaR 95%</th><th>VaR 99%</th><th>Chance of +${fmt(G.tgt, 0)}%</th></tr></thead><tbody>${subs.map((x, i) => { const Fi = rp2Fit(x.r), Li = rp2Lognorm(Fi, T_, S0, g);
+    return `<tr${i === G.subj ? ' style="background:var(--panel-2)"' : ''}><td class="txt"><b>${esc(x.name)}</b></td><td class="num">${fp(Fi.mu)}</td><td class="num">${fp(Fi.sig)}</td><td class="num">${f0(Li.median)}</td><td class="num">${f0(Li.p5)} – ${f0(Li.p95)}</td><td class="num ${Li.pLoss > 0.5 ? 'neg' : ''}">${fp(Li.pLoss)}</td><td class="num">${Li.var95 > 0 ? f0(Li.var95) : '<span class="sub">no loss</span>'}</td><td class="num">${Li.var99 > 0 ? f0(Li.var99) : '<span class="sub">no loss</span>'}</td><td class="num">${fp(Li.pTgt)}</td></tr>`; }).join('')}</tbody></table>
+    <p class="sub">Simulated ${esc(S.name)}: median ${f0(q(0.5))} vs exact ${f0(L.median)}, chance of a loss ${fp(loss)} vs exact ${fp(L.pLoss)}: the ${fmt(N, 0)} paths agree with the formula within sampling error. VaR = amount invested − the 5th (1st) percentile value.</p>`;
 }
 function rp2Xls() {
   const R = RP2.res; if (!R) return toast('Run it first.'); const wb = XLSX.utils.book_new(), add = (n, a) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a), n);
@@ -125,5 +177,7 @@ function rp2Xls() {
   add('Random portfolios', [['Return', 'Volatility', 'Sharpe', ...R.S], ...R.cloud.P.map(p => [p.ret, p.vol, p.sh, ...p.w])]);
   add('Correlation', [['', ...R.S], ...R.S.map((s, i) => [s, ...R.corr[i]])]);
   add('Growth of 100', [['Date', ...R.S], ...R.dates.map((d, k) => [d, ...R.st.map(s => s.curve[k])])]);
+  const G = RP2.g, T_ = G.H / 240; add('GBM simulation', [['Horizon (sessions)', G.H, 'Amount', G.amt, 'Target %', G.tgt], [], ['', 'mu', 'sigma', 'Median', '5th pct', '95th pct', 'P(loss)', 'VaR 95%', 'VaR 99%', 'P(target)'],
+    ...[...R.ports.map(p => [p.sym, p.r]), ...R.st.map(x => [x.sym, x.r])].map(([nm, r]) => { const F = rp2Fit(r), L = rp2Lognorm(F, T_, G.amt, G.tgt / 100); return [nm, F.mu, F.sig, L.median, L.p5, L.p95, L.pLoss, L.var95, L.var99, L.pTgt]; })]);
   XLSX.writeFile(wb, 'Risk_portfolio_' + new Date().toISOString().slice(0, 10) + '.xlsx');
 }
